@@ -60,7 +60,7 @@ class ImportantFixes(unittest.TestCase):
                         app.prepare_segments_with_python_loopback_audio(app.segments)
                         old_merge()
                     app.merge_segments = merge
-                    app._stop_recording_worker(False)
+                    fixture.run_worker()
                     self.assertFalse(app.finished[0])
                     self.assertFalse(app.output_path.exists())
                     self.assertEqual(app.segments[0].read_bytes(), b"original segment")
@@ -191,7 +191,10 @@ class ImportantFixes(unittest.TestCase):
             app._exiting = True
             return process
         app.start_managed_process = start
-        app.terminate_process_tree = lambda p, **k: terminated.append(p)
+        def terminate(p, **kwargs):
+            terminated.append(p)
+            p.returncode = -15  # Simulate confirmed termination, not a lost child.
+        app.terminate_process_tree = terminate
         app.unregister_child_process = unregistered.append
         def thread(*args, target, **kwargs):
             return SimpleNamespace(start=lambda: workers.append(target))

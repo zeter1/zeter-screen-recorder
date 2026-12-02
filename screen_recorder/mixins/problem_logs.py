@@ -1,4 +1,6 @@
+import stat
 from ..shared import *
+from .. import diagnostic_reports, gui_dispatch
 
 
 class ProblemLogsMixin:
@@ -123,33 +125,63 @@ class ProblemLogsMixin:
         self.schedule_save_settings()
 
     def update_problem_logs_status_text(self):
+        if (not hasattr(self, "problem_logs_status_var") or not self.running
+                or self._exiting or self.problem_log_size_pending):
+            return
+        enabled = "включены" if self.should_write_problem_logs() else "выключены"
+        self.problem_logs_status_var.set(f"Логи {enabled}.")
+        notebook = getattr(self, "settings_notebook", None)
+        if (notebook is None or notebook.select() != str(self.settings_logs_tab)
+                or not self.running or self._exiting or self.problem_log_size_pending):
+            return
+        token = object()
+        self._problem_log_size_token = token
+        self.problem_log_size_pending = True
         try:
-            if not hasattr(self, "problem_logs_status_var"):
+            self.problem_logs_status_var.set(f"Логи {enabled}. Подсчитываю объём…")
+            if self._exiting or not self.running:
+                self._problem_log_size_token = None
+                self.problem_log_size_pending = False
                 return
-            count = 0
-            total = 0
-            if LOGS_DIR.exists():
+            threading.Thread(target=self.measure_problem_log_size, args=(token,),
+                             name="recorder-log-size", daemon=True).start()
+        except Exception as exc:
+            self._problem_log_size_token = None
+            self.problem_log_size_pending = False
+            gui_dispatch.report_error(self, "start_problem_log_size", exc)
+            if self.running and not self._exiting:
+                try:
+                    self.problem_logs_status_var.set(f"Логи {enabled}. Не удалось подсчитать объём.")
+                except Exception as status_exc:
+                    gui_dispatch.report_error(self, "problem_log_size_status", status_exc)
+
+    def measure_problem_log_size(self, token=None):
+        count = total = 0
+        try:
+            if LOGS_DIR.is_dir():
                 for item in LOGS_DIR.iterdir():
-                    try:
-                        count += 1
-                        if item.is_file():
-                            total += item.stat().st_size
-                        elif item.is_dir():
-                            for child in item.rglob("*"):
-                                try:
-                                    if child.is_file():
-                                        total += child.stat().st_size
-                                except Exception:
-                                    pass
-                    except Exception:
-                        pass
-            total_mb = total / (1024 * 1024)
-            enabled = "включены" if self.should_write_problem_logs() else "выключены"
-            self.problem_logs_status_var.set(
-                f"Статус: логи {enabled}. Объектов в папке: {count}. Примерный размер: {total_mb:.2f} МБ."
-            )
-        except Exception:
-            pass
+                    count += 1
+                    total += self._path_size_bytes(item)
+        except Exception as exc:
+            total = None
+            gui_dispatch.report_error(self, "measure_problem_log_size", exc)
+        self.hotkey_action_queue.put(("problem_log_size", count, total, token))
+
+    def apply_problem_log_size(self, count, total, token=None):
+        if (not self.problem_log_size_pending
+                or token is not getattr(self, "_problem_log_size_token", None)):
+            return
+        self._problem_log_size_token = None
+        self.problem_log_size_pending = False
+        if self._exiting or not self.running:
+            return
+        enabled = "включены" if self.should_write_problem_logs() else "выключены"
+        if total is None:
+            self.problem_logs_status_var.set(f"Логи {enabled}. Не удалось подсчитать объём.")
+            return
+        self.problem_logs_status_var.set(
+            f"Логи {enabled}. Объектов: {count}. Примерный размер: {total / (1024 * 1024):.2f} МБ."
+        )
 
     def open_problem_logs_folder(self):
         try:
@@ -169,7 +201,7 @@ class ProblemLogsMixin:
                 True,
             )):
                 return
-            self.cleanup_problem_logs(reason="auto_start")
+            self.start_problem_log_cleanup(reason="auto_start")
         except Exception as exc:
             try:
                 self.diagnostic_log("cleanup_problem_logs_on_start_failed", {"error": repr(exc)}, level="WARN")
@@ -177,9 +209,59 @@ class ProblemLogsMixin:
                 pass
 
     def cleanup_problem_logs_manual(self):
+        self.start_problem_log_cleanup(reason="manual")
+
+    def start_problem_log_cleanup(self, reason="manual", delete_all=False):
+        if self.problem_log_cleanup_should_stop():
+            return
+        if getattr(self, "_problem_log_cleanup_token", None) is not None:
+            return
+        # Снимок Tk-настроек принадлежит GUI. Worker не читает переменные Tk.
+        retention = (self.get_problem_logs_retention_days(), self.get_problem_logs_error_retention_days())
+        if self.problem_log_cleanup_should_stop() or getattr(self, "_problem_log_cleanup_token", None) is not None:
+            return
+        token = object()
+        self._problem_log_cleanup_token = token
         try:
-            stats = self.cleanup_problem_logs(reason="manual")
+            worker = threading.Thread(target=self.problem_log_cleanup_worker,
+                                      args=(token, reason, delete_all, retention),
+                                      name="recorder-log-cleanup", daemon=True)
+            self._problem_log_cleanup_thread = worker
+            worker.start()
+        except Exception as exc:
+            self._problem_log_cleanup_token = None
+            self._problem_log_cleanup_thread = None
+            gui_dispatch.report_error(self, "start_problem_log_cleanup", exc)
+            if reason != "auto_start" and self.running and not self._exiting:
+                messagebox.showerror("Логи проблем", "Не удалось запустить очистку логов.")
+
+    def problem_log_cleanup_worker(self, token, reason, delete_all, retention):
+        try:
+            stats = self.cleanup_problem_logs(reason=reason, delete_all=delete_all,
+                                             retention_days=retention, stop_if_busy=True)
+        except Exception as exc:
+            stats = {"errors": 1}
+            gui_dispatch.report_error(self, "problem_log_cleanup_worker", exc)
+        self.hotkey_action_queue.put(("problem_log_cleanup_finished", token, reason, stats))
+
+    def finish_problem_log_cleanup(self, token, reason, stats):
+        if token is None or getattr(self, "_problem_log_cleanup_token", None) is not token:
+            return
+        self._problem_log_cleanup_token = None
+        self._problem_log_cleanup_thread = None
+        if getattr(self, "_exiting", False) or not self.running:
+            return
+        try:
             self.update_problem_logs_status_text()
+        except Exception as exc:
+            gui_dispatch.report_error(self, "finish_problem_log_cleanup_status", exc)
+        if reason == "auto_start" or self._exiting or not self.running:
+            return
+        if stats.get("errors"):
+            messagebox.showwarning("Логи проблем", "Очистка завершена с ошибками. Часть логов могла остаться.")
+        elif stats.get("cancelled"):
+            messagebox.showinfo("Логи проблем", "Очистка прервана, чтобы не мешать записи или диагностике. Оставшиеся логи сохранены.")
+        else:
             messagebox.showinfo(
                 "Логи проблем",
                 "Очистка старых логов завершена.\n\n"
@@ -187,8 +269,6 @@ class ProblemLogsMixin:
                 f"Освобождено: {stats.get('freed_mb', 0.0):.2f} МБ\n"
                 f"Оставлено объектов: {stats.get('kept', 0)}"
             )
-        except Exception as exc:
-            messagebox.showerror("Логи проблем", f"Не удалось очистить старые логи:\n{exc}")
 
     def delete_all_problem_logs_prompt(self):
         try:
@@ -201,12 +281,7 @@ class ProblemLogsMixin:
                 "Текущая активная запись, если она есть, не удаляется."
             ):
                 return
-            stats = self.cleanup_problem_logs(reason="manual_delete_all", delete_all=True)
-            self.update_problem_logs_status_text()
-            messagebox.showinfo(
-                "Логи проблем",
-                f"Готово. Удалено объектов: {stats.get('deleted', 0)}. Освобождено: {stats.get('freed_mb', 0.0):.2f} МБ."
-            )
+            self.start_problem_log_cleanup(reason="manual_delete_all", delete_all=True)
         except Exception as exc:
             messagebox.showerror("Логи проблем", f"Не удалось удалить логи:\n{exc}")
 
@@ -246,31 +321,193 @@ class ProblemLogsMixin:
             return 0.0
 
     def _problem_log_folder_has_errors(self, folder):
-        """Определяет, относится ли папка логов к ошибочной записи."""
+        """True for error/warning evidence, False for clean, raise on unreadable evidence."""
+        folder = Path(folder)
+        # 04 has a known descriptive header followed by actual error sections.
+        error_file = folder / "04_ошибки_и_трейсы.txt"
         try:
-            folder = Path(folder)
-            error_file = folder / "04_ошибки_и_трейсы.txt"
-            if error_file.exists() and error_file.stat().st_size > 220:
-                text = error_file.read_text(encoding="utf-8", errors="ignore")[:6000].lower()
-                if any(k in text for k in ("traceback", "exception", "error", "ошибка", "не удалось", "failed", "timeout")):
-                    return True
-            summary = folder / "00_прочитать_нейросети_сначала.txt"
-            if summary.exists():
-                text = summary.read_text(encoding="utf-8", errors="ignore")[:6000].lower()
-                if any(k in text for k in ("ошибка сохранения", "error_text:", "не удалось", "exception", "failed", "timeout")):
-                    # Успешные записи тоже содержат строку error_text: пустую,
-                    # поэтому проверяем не только наличие поля, а реальные слова ошибки.
-                    if "error_text: " in text and "error_text: \n" in text:
-                        return False
-                    return True
-            events = folder / "01_события_записи.jsonl"
-            if events.exists():
-                text = events.read_text(encoding="utf-8", errors="ignore")[:12000].lower()
-                if '"level":"error"' in text or '"level":"warn"' in text:
-                    return True
-        except Exception:
+            self._problem_log_path_info(error_file)
+        except FileNotFoundError:
             pass
+        else:
+            unknown = False
+            with error_file.open(encoding="utf-8-sig") as stream:
+                for line in stream:
+                    line = line.strip()
+                    if not line or line == "Ошибки, исключения и предупреждения, которые важны для исправления программы.":
+                        continue
+                    if (line.startswith("context=") and line[8:].strip()
+                            or any(word in line.casefold() for word in
+                                   ("traceback", "exception", "error", "ошиб", "не удалось", "failed", "timeout"))):
+                        return True
+                    unknown = True
+            if unknown:
+                raise ValueError("Unrecognized error file contents")
+
+        summary = folder / "00_прочитать_нейросети_сначала.txt"
+        try:
+            self._problem_log_path_info(summary)
+        except FileNotFoundError:
+            pass
+        else:
+            # Current format: prose header, JSON object, prose instructions.
+            with summary.open(encoding="utf-8-sig") as stream:
+                text = stream.read(2_000_001)
+            if len(text) > 2_000_000:
+                raise ValueError("Oversized log summary: classification unknown")
+            start = re.search(r"(?m)^\s*\{", text)
+            if start:
+                data, end = json.JSONDecoder().raw_decode(text, start.end()-1)
+                tail = text[end:].strip()
+                if tail and not tail.startswith("ПРАВИЛА ДЛЯ CHATGPT:"):
+                    raise ValueError("Unexpected content after session summary")
+                session = data.get("session")
+                health = data.get("health")
+                if not isinstance(session, dict) or not isinstance(health, dict):
+                    raise ValueError("Invalid session summary")
+                error = session.get("error_text")
+                count = health.get("error_or_warning_sections_in_04")
+                outcome = session.get("outcome", "")
+                if not isinstance(error, str) or type(count) is not int or count < 0 or not isinstance(outcome, str):
+                    raise ValueError("Invalid error evidence in session summary")
+                if error.strip() or count or any(word in outcome.casefold() for word in
+                                                ("ошиб", "не удалось", "failed", "error", "warning", "предупрежд")):
+                    return True
+                recent = data.get("important_recent_events", [])
+                if not isinstance(recent, list):
+                    raise ValueError("Invalid recent event summary")
+                for event in recent:
+                    if not isinstance(event, dict) or not isinstance(event.get("level"), str):
+                        raise ValueError("Invalid recent event")
+                    if event["level"].upper() in {"WARN", "WARNING", "ERROR", "CRITICAL", "FATAL"}:
+                        return True
+                    if event["level"].upper() not in {"INFO", "DEBUG", "TRACE"}:
+                        raise ValueError("Unknown recent event level")
+            else:
+                # Legacy plain text: an empty field never overrides other evidence.
+                matches = re.findall(r"(?im)^\s*error_text\s*:[ \t]*(.*)$", text)
+                if any(value.strip() for value in matches):
+                    return True
+                remaining = re.sub(r"(?im)^\s*error_text\s*:[ \t]*$", "", text)
+                if any(word in remaining.casefold() for word in
+                       ("ошибка сохранения", "не удалось", "exception", "failed", "timeout")):
+                    return True
+                if not matches:
+                    raise ValueError("Unrecognized log summary")
+
+        events = folder / "01_события_записи.jsonl"
+        try:
+            self._problem_log_path_info(events)
+        except FileNotFoundError:
+            return False
+        # Stream to EOF; malformed/truncated records are not a clean classification.
+        with events.open(encoding="utf-8-sig") as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                entry = json.loads(line)
+                if not isinstance(entry, dict) or not isinstance(entry.get("level"), str):
+                    raise ValueError("Invalid log event")
+                level = entry["level"].upper()
+                if level in {"WARN", "WARNING", "ERROR", "CRITICAL", "FATAL"}:
+                    return True
+                if level not in {"DEBUG", "INFO", "TRACE"}:
+                    raise ValueError("Unknown log level")
         return False
+
+    @staticmethod
+    def _problem_log_path_info(path):
+        """Reject every reparse point, symlink, and non-regular filesystem object."""
+        info = Path(path).lstat()
+        if (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))):
+            raise OSError(f"Unsafe problem log path: {path}")
+        return info
+
+    @staticmethod
+    def _problem_log_identity(info):
+        return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode))
+
+    def _problem_log_root_identity(self, root):
+        root = Path(root)
+        if not root.is_absolute() or ".." in root.parts:
+            raise OSError("Unsafe problem log root")
+        # A non-reparse leaf alone is insufficient if an ancestor redirects it.
+        for path in (*reversed(root.parents), root):
+            info = self._problem_log_path_info(path)
+            if not stat.S_ISDIR(info.st_mode):
+                raise OSError(f"Problem log root is not a directory: {path}")
+        return self._problem_log_identity(info)
+
+    def _problem_log_tree_snapshot(self, root, root_identity, path):
+        """Validate direct containment and all descendants before any deletion."""
+        if self._problem_log_root_identity(root) != root_identity:
+            raise OSError("Problem log root changed")
+        path = Path(path)
+        if path.parent != root or path == root:
+            raise OSError(f"Path outside problem log root: {path}")
+        pending = [path]
+        seen = {}
+        while pending:
+            item = pending.pop()
+            if item != path and self._problem_log_identity(self._problem_log_path_info(item.parent)) != seen[item.parent]:
+                raise OSError(f"Problem log parent changed: {item.parent}")
+            info = self._problem_log_path_info(item)
+            if info.st_dev != root_identity[0]:
+                raise OSError(f"Problem log volume changed: {item}")
+            ident = self._problem_log_identity(info)
+            if stat.S_ISDIR(info.st_mode):
+                seen[item] = ident
+                for child in item.iterdir():
+                    pending.append(child)
+                    if len(seen) + len(pending) > 100_000:
+                        raise OSError("Problem log tree exceeds validation limit")
+            else:
+                seen[item] = (*ident, info.st_size, info.st_mtime_ns)
+        if self._problem_log_root_identity(root) != root_identity:
+            raise OSError("Problem log root changed during scan")
+        return seen
+
+    def _problem_log_protected_paths(self, include_current=True):
+        active = list(getattr(self, "diagnostic_log_paths", ()) or ())
+        if active:
+            active.append(Path(LOGS_DIR) / "diagnostic_latest.txt")
+        if include_current and getattr(self, "current_session_log_dir", None):
+            active.append(self.current_session_log_dir)
+        result = set()
+        for value in active:
+            path = Path(value).absolute()
+            result.add(path)
+            result.add(path.resolve(strict=False))
+        return result
+
+    @staticmethod
+    def _problem_log_path_is_protected(path, protected):
+        if not protected:
+            return False
+        resolved = path.resolve(strict=False)
+        return any(candidate == active or candidate in active.parents
+                   for candidate in (path, resolved) for active in protected)
+
+    def _remove_checked_problem_log(self, root, root_identity, path, snapshot):
+        """Last identity check; success requires confirmed disappearance."""
+        if self._problem_log_root_identity(root) != root_identity:
+            raise OSError("Problem log root changed before deletion")
+        info = self._problem_log_path_info(path)
+        stamp = self._problem_log_identity(info)
+        if stat.S_ISREG(info.st_mode):
+            stamp = (*stamp, info.st_size, info.st_mtime_ns)
+        if stamp != snapshot[path]:
+            raise OSError(f"Problem log identity changed before deletion: {path}")
+        if snapshot[path][2] == stat.S_IFDIR:
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return
+        raise OSError(f"Problem log still exists after deletion: {path}")
 
     @staticmethod
     def _is_owned_problem_log_item(path):
@@ -294,49 +531,45 @@ class ProblemLogsMixin:
             name,
         ))
 
-    def cleanup_problem_logs(self, reason="manual", delete_all=False):
-        """Удаляет старые логи по настройкам хранения.
-
-        Обычные успешные логи и логи с ошибками могут жить разное число дней.
-        0 дней в настройке означает «не удалять по возрасту».
-        """
+    def cleanup_problem_logs(self, reason="manual", delete_all=False, retention_days=None, stop_if_busy=False):
+        """Retention/delete-all only inside the validated local log root."""
         stats = {
-            "reason": reason,
-            "delete_all": bool(delete_all),
-            "deleted": 0,
-            "kept": 0,
-            "skipped_unrecognized": 0,
-            "skipped_unrecognized_names": [],
-            "errors": 0,
-            "error_details": [],
-            "freed_bytes": 0,
-            "freed_mb": 0.0,
+            "reason": reason, "delete_all": bool(delete_all),
+            "deleted": 0, "kept": 0, "skipped_unrecognized": 0,
+            "skipped_unrecognized_names": [], "errors": 0, "error_details": [],
+            "freed_bytes": 0, "freed_mb": 0.0,
         }
-        try:
-            if not LOGS_DIR.exists():
-                return stats
-            current = None
-            try:
-                if self.current_session_log_dir:
-                    current = Path(self.current_session_log_dir).resolve(strict=False)
-            except Exception:
-                current = None
+        def should_stop():
+            # The known post-save worker may still be writing an older session.
+            return (getattr(self, "post_diagnostics_running", False)
+                    or (stop_if_busy and self.problem_log_cleanup_should_stop()))
 
-            normal_days = self.get_problem_logs_retention_days()
-            error_days = self.get_problem_logs_error_retention_days()
+        def record_error(path, exc):
+            stats["errors"] += 1
+            if len(stats["error_details"]) < 20:
+                stats["error_details"].append({"path": str(path), "error": repr(exc)})
+
+        root = Path(LOGS_DIR).absolute()
+        try:
+            try:
+                root.lstat()
+            except FileNotFoundError:
+                return stats
+            root_identity = self._problem_log_root_identity(root)
+            protected = self._problem_log_protected_paths()
+            normal_days, error_days = retention_days if retention_days is not None else (
+                self.get_problem_logs_retention_days(), self.get_problem_logs_error_retention_days())
             stats["normal_retention_days"] = normal_days
             stats["error_retention_days"] = error_days
 
-            for item in list(LOGS_DIR.iterdir()):
+            for path in list(root.iterdir()):
+                if should_stop():
+                    stats["cancelled"] = True
+                    break
                 try:
-                    path = Path(item)
-                    try:
-                        if current and path.resolve(strict=False) == current:
-                            stats["kept"] += 1
-                            continue
-                    except Exception:
-                        pass
-
+                    if self._problem_log_path_is_protected(path, protected | self._problem_log_protected_paths()):
+                        stats["kept"] += 1
+                        continue
                     if not delete_all:
                         if not self._is_owned_problem_log_item(path):
                             stats["kept"] += 1
@@ -347,56 +580,89 @@ class ProblemLogsMixin:
                         if path.name == "diagnostic_latest.txt":
                             stats["kept"] += 1
                             continue
-                        is_error_log = path.is_dir() and self._problem_log_folder_has_errors(path)
-                        days_limit = error_days if is_error_log else normal_days
-                        if days_limit <= 0:
-                            stats["kept"] += 1
-                            continue
                         age_days = self._problem_log_item_age_days(path)
-                        if age_days <= days_limit:
+                        keep_normal = normal_days <= 0 or age_days <= normal_days
+                        keep_error = error_days <= 0 or age_days <= error_days
+                        # Validate before reading error evidence or calculating size.
+                        if keep_normal and keep_error:
                             stats["kept"] += 1
                             continue
-
+                    snapshot = self._problem_log_tree_snapshot(root, root_identity, path)
+                    if not delete_all:
+                        keep = keep_normal
+                        if keep_normal != keep_error and snapshot[path][2] == stat.S_IFDIR:
+                            keep = keep_error if self._problem_log_folder_has_errors(path) else keep_normal
+                        if keep:
+                            stats["kept"] += 1
+                            continue
                     size = self._path_size_bytes(path)
-                    if path.is_dir():
-                        shutil.rmtree(path, ignore_errors=True)
-                    else:
-                        try:
-                            path.unlink()
-                        except FileNotFoundError:
-                            pass
-                    if path.exists():
-                        raise OSError(f"Объект лога остался после удаления: {path}")
+                    if should_stop():
+                        stats["cancelled"] = True
+                        break
+                    if self._problem_log_tree_snapshot(root, root_identity, path) != snapshot:
+                        raise OSError(f"Problem log changed before deletion: {path}")
+                    if self._problem_log_path_is_protected(path, protected | self._problem_log_protected_paths()):
+                        stats["kept"] += 1
+                        continue
+                    if should_stop():
+                        stats["cancelled"] = True
+                        break
+                    self._remove_checked_problem_log(root, root_identity, path, snapshot)
                     stats["deleted"] += 1
                     stats["freed_bytes"] += size
-                except Exception as item_exc:
-                    stats["errors"] += 1
-                    if len(stats["error_details"]) < 20:
-                        stats["error_details"].append({
-                            "path": str(item),
-                            "error": repr(item_exc),
-                        })
-            stats["freed_mb"] = stats["freed_bytes"] / (1024 * 1024)
-            self.diagnostic_log("cleanup_problem_logs_finish", stats, level="INFO" if not stats["errors"] else "WARN")
+                except Exception as exc:
+                    record_error(path, exc)
         except Exception as exc:
-            stats["errors"] += 1
-            try:
-                self.diagnostic_log("cleanup_problem_logs_failed", {"error": repr(exc), "stats": stats}, level="WARN")
-            except Exception:
-                pass
+            record_error(root, exc)
+        stats["freed_mb"] = stats["freed_bytes"] / (1024 * 1024)
+        try:
+            self.diagnostic_log("cleanup_problem_logs_finish", stats, level="WARN" if stats["errors"] else "INFO")
+        except Exception as exc:
+            gui_dispatch.report_error(self, "cleanup_problem_logs_diagnostics", exc)
         return stats
 
+    def problem_log_cleanup_should_stop(self):
+        return bool(getattr(self, "_exiting", False) or not getattr(self, "running", True)
+                    or getattr(self, "is_starting", False) or getattr(self, "is_recording", False)
+                    or getattr(self, "is_finalizing", False))
+
     def maybe_delete_successful_session_logs(self):
-        """Удаляет папку логов успешной записи, если пользователь так настроил."""
+        """Release log ownership only after confirmed deletion of the session folder."""
         try:
-            if self.keep_successful_problem_logs():
+            if self.keep_successful_problem_logs() or getattr(self, "_session_log_accepts_live_events", False):
                 return False
             folder = self.current_session_log_dir
             if not folder:
                 return False
-            folder = Path(folder)
-            if folder.exists():
-                shutil.rmtree(folder, ignore_errors=True)
+            original_owner = getattr(self, "_session_log_owner_id", None)
+            folder = Path(folder).absolute()
+            root = Path(LOGS_DIR).absolute()
+            if folder.parent != root:
+                raise OSError("Session log outside log root")
+            root_identity = self._problem_log_root_identity(root)
+            if self._problem_log_path_is_protected(folder, self._problem_log_protected_paths(include_current=False)):
+                raise OSError("Session log contains active diagnostic paths")
+            try:
+                folder.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                if not self._is_owned_problem_log_item(folder):
+                    raise OSError("Unrecognized session log folder")
+                snapshot = self._problem_log_tree_snapshot(root, root_identity, folder)
+                if snapshot[folder][2] != stat.S_IFDIR:
+                    raise OSError("Session log is not a directory")
+                if self._problem_log_tree_snapshot(root, root_identity, folder) != snapshot:
+                    raise OSError("Session log changed before deletion")
+                if (Path(self.current_session_log_dir).absolute() != folder
+                        or getattr(self, "_session_log_owner_id", None) != original_owner
+                        or getattr(self, "_session_log_accepts_live_events", False)
+                        or self._problem_log_path_is_protected(folder, self._problem_log_protected_paths(include_current=False))):
+                    raise OSError("Session log ownership changed")
+                self._remove_checked_problem_log(root, root_identity, folder, snapshot)
+            if (Path(self.current_session_log_dir).absolute() != folder
+                    or getattr(self, "_session_log_owner_id", None) != original_owner):
+                return False
             self.current_session_log_dir = None
             self.session_summary_path = None
             self.session_events_path = None
@@ -418,10 +684,14 @@ class ProblemLogsMixin:
             self.last_debug_log_path = None
             self._session_log_accepts_live_events = False
             self._session_log_owner_id = None
-            self.update_problem_logs_status_text()
-            return True
-        except Exception:
+        except Exception as exc:
+            gui_dispatch.report_error(self, "maybe_delete_successful_session_logs", exc)
             return False
+        try:
+            self.update_problem_logs_status_text()
+        except Exception as exc:
+            gui_dispatch.report_error(self, "deleted_problem_logs_status", exc)
+        return True
 
     def setup_diagnostic_logging(self):
         """Создаёт компактный общий лог запуска в папке «Логи проблем»."""
@@ -473,7 +743,7 @@ class ProblemLogsMixin:
             with open(archived, "w", encoding="utf-8", errors="ignore") as log:
                 log.write(json.dumps(first_entry, ensure_ascii=False, separators=(",", ":")) + "\n")
             latest.write_text(
-                "SCREEN RECORDER PRO — УКАЗАТЕЛЬ ПОСЛЕДНЕГО ДИАГНОСТИЧЕСКОГО ЛОГА\n"
+                f"{APP_TITLE} — УКАЗАТЕЛЬ ПОСЛЕДНЕГО ДИАГНОСТИЧЕСКОГО ЛОГА\n"
                 f"current_log={archived.name}\n"
                 f"session_id={self.diagnostic_session_id}\n"
                 f"app_build={APP_BUILD}\n"
@@ -653,7 +923,7 @@ class ProblemLogsMixin:
             # Полный ограниченный snapshot создаётся лениво только при реальной ошибке.
             write_modular_source_manifest(self.session_source_manifest_path)
             self.session_ai_prompt_path.write_text(
-                """Проанализируй папку «Логи проблем» Screen Recorder Pro как инженер по Python/Windows/FFmpeg.
+                f"""Проанализируй папку «Логи проблем» {APP_TITLE} как инженер по Python/Windows/FFmpeg.
 
 Главная цель: найти реальные баги, сбои, зависания, гонки запуска, проблемы горячих клавиш,
 записи/сохранения и места, где программу можно сделать надёжнее. Не ограничивай анализ только плавностью видео.
@@ -1068,162 +1338,7 @@ class ProblemLogsMixin:
 
     def write_ai_problem_summary(self, outcome=None, error_text=None):
         """Пишет короткую AI-карту сессии без копирования больших отчётов."""
-        try:
-            path = getattr(self, "session_summary_path", None)
-            if not path:
-                return
-
-            output = getattr(self, "output_path", None)
-            output_exists = bool(output and Path(output).exists())
-            try:
-                output_size = Path(output).stat().st_size if output_exists else None
-            except Exception:
-                output_size = None
-
-            timing = getattr(self, "last_video_timing_summary", None) or {}
-            clock_alignment = self.summarize_capture_clock_alignment() or {}
-            progress = self.summarize_ffmpeg_progress() or {}
-            performance = self.summarize_performance_samples() or {}
-            frame_content = getattr(self, "last_frame_content_analysis", None) or {}
-            ai_report = getattr(self, "last_ai_smoothness_report", None) or {}
-            verdict = ai_report.get("automatic_smoothness_verdict") or {}
-
-            # Считаем реальные записи из 04, а не повторяем весь файл в сводке.
-            error_sections = 0
-            try:
-                error_path = getattr(self, "session_errors_path", None)
-                if error_path and Path(error_path).exists():
-                    error_text_file = Path(error_path).read_text(encoding="utf-8", errors="ignore")
-                    error_sections = error_text_file.count("context=")
-            except Exception:
-                error_sections = 0
-
-            # Последние ключевые события дают нейросети быстрый timeline без копии 01.
-            recent_events = []
-            try:
-                events_path = getattr(self, "session_events_path", None)
-                if events_path and Path(events_path).exists():
-                    lines = Path(events_path).read_text(encoding="utf-8", errors="ignore").splitlines()[-80:]
-                    important_tokens = (
-                        "record", "ffmpeg", "save", "stop", "error", "exception", "hotkey",
-                        "screenshot", "audio", "timing", "final", "process", "startup",
-                    )
-                    for line in lines:
-                        try:
-                            item = json.loads(line)
-                        except Exception:
-                            continue
-                        event = str(item.get("event") or "")
-                        level = str(item.get("level") or "INFO").upper()
-                        if level in {"WARN", "ERROR", "CRITICAL"} or any(token in event.lower() for token in important_tokens):
-                            recent_events.append({
-                                "time": item.get("time"),
-                                "level": level,
-                                "event": event,
-                            })
-                    recent_events = recent_events[-16:]
-            except Exception:
-                recent_events = []
-
-            def stat_max(key):
-                try:
-                    return self._summary_stat_max(performance, key)
-                except Exception:
-                    return None
-
-            candidate_count = len(list(frame_content.get("suspected_freeze_candidates") or []))
-            low_cadence_count = int(
-                ((frame_content.get("moving_content_cadence_analysis") or {}).get("low_cadence_window_count")) or 0
-            )
-            strong_low_cadence_count = int(
-                ((frame_content.get("moving_content_cadence_analysis") or {}).get(
-                    "strong_continuous_low_cadence_window_count"
-                )) or 0
-            )
-            bursty_low_cadence_count = int(
-                ((frame_content.get("moving_content_cadence_analysis") or {}).get(
-                    "bursty_or_stepwise_low_cadence_window_count"
-                )) or 0
-            )
-            try:
-                audio_sync = self.summarize_python_loopback_audio_sync()
-            except Exception:
-                audio_sync = {"status": "unavailable"}
-            snapshot_exists = bool(
-                getattr(self, "session_source_snapshot_path", None)
-                and Path(self.session_source_snapshot_path).exists()
-            )
-
-            summary = {
-                "session": {
-                    "recording_session_id": getattr(self, "recording_session_id", None),
-                    "updated_at": datetime.now().isoformat(timespec="seconds"),
-                    "outcome": outcome or "pending",
-                    "error_text": error_text or "",
-                    "app_build": APP_BUILD,
-                    "diagnostic_schema": DIAGNOSTIC_SCHEMA,
-                    "capture_backend": getattr(self, "recording_capture_backend", None),
-                    "requested_fps": getattr(self, "recording_requested_fps", None),
-                    "target_fps": getattr(self, "recording_effective_fps", None),
-                    "monitor_refresh_hz": getattr(self, "recording_refresh_hz", None),
-                },
-                "result": {
-                    "output_path": str(output) if output else None,
-                    "output_exists": output_exists,
-                    "output_size_bytes": output_size,
-                    "recorded_media_seconds": getattr(self, "recorded_seconds", None),
-                    "recorded_wall_seconds": getattr(self, "recorded_wall_seconds", None),
-                },
-                "health": {
-                    "error_or_warning_sections_in_04": error_sections,
-                    "automatic_status": verdict.get("status") or ai_report.get("outcome"),
-                    "timing_status": (timing.get("timing_health") or {}).get("status"),
-                    "clock_alignment_status": clock_alignment.get("status"),
-                    "effective_fps": timing.get("reported_avg_frame_rate"),
-                    "ffmpeg_dup": progress.get("total_dup_frames_across_segments"),
-                    "ffmpeg_drop": progress.get("total_drop_frames_across_segments"),
-                    "progress_stalls": progress.get("possible_progress_stalls_count"),
-                    "steady_speed_median": progress.get("steady_speed_median_after_3s"),
-                    "cpu_max_percent": stat_max("system_cpu_percent"),
-                    "ram_max_percent": stat_max("memory_percent"),
-                    "gpu_max_percent": stat_max("nvidia_gpu_util_percent"),
-                    "nvenc_max_percent": stat_max("nvidia_encoder_util_percent"),
-                    "visual_freeze_candidate_count": candidate_count,
-                    "low_cadence_window_count": low_cadence_count,
-                    "strong_continuous_low_cadence_window_count": strong_low_cadence_count,
-                    "bursty_or_stepwise_low_cadence_window_count": bursty_low_cadence_count,
-                    "post_visual_analysis_status": frame_content.get("status") or "pending",
-                    "system_audio_sync_status": audio_sync.get("status"),
-                    "system_audio_corrected_segment_count": audio_sync.get("corrected_segment_count"),
-                    "coreaudio_endpoint_invalidation_observed": audio_sync.get("endpoint_invalidation_observed"),
-                    "coreaudio_recovery_path_exercised": audio_sync.get("recovery_path_exercised"),
-                },
-                "system_audio_sync": audio_sync,
-                "important_recent_events": recent_events,
-                "source_version": {
-                    "manifest": str(getattr(self, "session_source_manifest_path", None) or ""),
-                    "full_snapshot_created_because_of_error": snapshot_exists,
-                    "error_snapshot": str(getattr(self, "session_source_snapshot_path", None) or "") if snapshot_exists else None,
-                },
-            }
-
-            text = (
-                "AI-ДИАГНОСТИКА SCREEN RECORDER PRO — КОРОТКАЯ КАРТА СЕССИИ\n\n"
-                "Эта сводка специально маленькая. Не ищи здесь все подробности: она показывает, куда смотреть.\n"
-                "Порядок: 04 ошибки → 01 timeline → 05 окружение. Для видео: 06/13 → 07/08 → 09/10; для системного звука: 15.\n"
-                "11_версия_исходников.json содержит SHA-256 файлов; полный код в 11_*_только_при_ошибке.py появляется только при ERROR.\n\n"
-                + json.dumps(summary, ensure_ascii=False, indent=2)
-                + "\n\nПРАВИЛА ДЛЯ CHATGPT:\n"
-                "- Отделяй подтверждённый факт от гипотезы и указывай уверенность.\n"
-                "- Не считай статичный экран рывком без движения/технического совпадения.\n"
-                "- low cadence без непрерывного движения и технической корреляции является наблюдением, а не доказанным рывком.\n"
-                "- В 15 проверяй применённый trim/delay и recovery_path_exercised.\n"
-                "- Если нужен код, сверяй APP_BUILD/SHA-256 с архивом программы; не предполагай, что manifest содержит сам код.\n"
-                "- Предлагай минимальную правку и конкретный способ проверки.\n"
-            )
-            Path(path).write_text(text, encoding="utf-8", errors="ignore")
-        except Exception:
-            pass
+        return diagnostic_reports.write_ai_problem_summary(self, outcome, error_text)
 
     def _safe_log_value(self, value, depth=0, max_text=8000):
         if depth > 5:
@@ -1392,7 +1507,13 @@ class ProblemLogsMixin:
             pass
 
     def collect_basic_runtime_info(self):
-        return {
+        cached = getattr(self, "_basic_runtime_info_cache", None)
+        if cached is not None:
+            # OS/CPU/PATH не нужно повторно опрашивать при каждом UI-снимке.
+            return dict(cached, cwd=Path.cwd(), ffmpeg_path=getattr(
+                self, "ffmpeg_path", cached["ffmpeg_in_path"] or "ffmpeg"))
+        ffmpeg_in_path = shutil.which("ffmpeg")
+        info = {
             "app_name": APP_NAME,
             "app_build": APP_BUILD,
             "diagnostic_schema": DIAGNOSTIC_SCHEMA,
@@ -1411,8 +1532,8 @@ class ProblemLogsMixin:
             "os_name": os.name,
             "pid": os.getpid(),
             "frozen": bool(getattr(sys, "frozen", False)),
-            "ffmpeg_path": getattr(self, "ffmpeg_path", shutil.which("ffmpeg") or "ffmpeg"),
-            "ffmpeg_in_path": shutil.which("ffmpeg"),
+            "ffmpeg_path": getattr(self, "ffmpeg_path", ffmpeg_in_path or "ffmpeg"),
+            "ffmpeg_in_path": ffmpeg_in_path,
             "dxcam_available": DXCAM_AVAILABLE,
             "dxcam_capture_enabled": DXCAM_CAPTURE_ENABLED,
             "numpy_available": NUMPY_AVAILABLE,
@@ -1422,6 +1543,8 @@ class ProblemLogsMixin:
             "hotkey_available": HOTKEY_AVAILABLE,
             "tray_available": TRAY_AVAILABLE,
         }
+        self._basic_runtime_info_cache = info
+        return dict(info)
 
     def collect_settings_snapshot(self):
         def safe_get(name, default=None):

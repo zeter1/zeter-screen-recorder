@@ -1,720 +1,693 @@
+from textwrap import fill
+
 from ..shared import *
+from .settings import parse_setting_number
+from ..components.about_page import AboutPage
+from ..components.recorder_theme import (
+    BLUE,
+    BLUE_SOFT,
+    BORDER,
+    GREEN,
+    MUTED,
+    PAPER,
+    RED,
+    SETTINGS_NAVY,
+    SETTINGS_NAVY_MUTED,
+    SETTINGS_NAVY_RULE,
+    SETTINGS_RULE,
+    TEXT,
+    WINDOW,
+    configure_recorder_styles,
+)
+
+# Сколько записей хранит история вкладки «Последние записи».
+RECENT_HISTORY_LIMIT = 30
 
 
-class UiMixin:
+from .ui_recordings import RecordingsUiMixin
+from .ui_settings import SettingsUiMixin
+
+
+class UiMixin(RecordingsUiMixin, SettingsUiMixin):
     def setup_styles(self):
         style = ttk.Style()
         style.theme_use("clam")
-        style.configure("TFrame", background="#1e1e1e")
-        style.configure("TLabel", background="#1e1e1e", foreground="white", font=("Segoe UI", 10))
-        style.configure("TButton", font=("Segoe UI", 10), padding=8)
-        style.configure("TEntry", padding=5)
-        style.configure("TCombobox", padding=5)
-        style.configure("TLabelframe", background="#1e1e1e", foreground="white")
-        style.configure("TLabelframe.Label", background="#1e1e1e", foreground="white", font=("Segoe UI", 10, "bold"))
-        style.configure("Red.TLabel", background="#1e1e1e", foreground="#ff4d4d", font=("Segoe UI", 13, "bold"))
-        style.configure("Green.TLabel", background="#1e1e1e", foreground="#6ee36e", font=("Segoe UI", 13, "bold"))
-        style.configure("Yellow.TLabel", background="#1e1e1e", foreground="#ffd166", font=("Segoe UI", 13, "bold"))
-        style.configure("Audio.Horizontal.TProgressbar", troughcolor="#333333", background="#6ee36e", thickness=12)
+        # Базовые стили используются окном настроек. Они светлые, в той же
+        # палитре, что и главное окно: раньше настройки открывались в тёмной
+        # теме (#1e1e1e), а главное окно было светлым — интерфейс разваливался
+        # на два разных оформления.
+        style.configure("TFrame", background=WINDOW)
+        style.configure("TLabel", background=PAPER, foreground=TEXT, font=("Segoe UI", 10))
+        style.configure("TButton", font=("Segoe UI", 10), padding=(9, 5), background=PAPER,
+                        foreground=TEXT, bordercolor=BORDER, relief="flat")
+        style.map("TButton", background=[("active", BLUE_SOFT), ("disabled", "#edeff4")],
+                  foreground=[("disabled", MUTED)])
+        style.configure("TEntry", fieldbackground=PAPER, foreground=TEXT, bordercolor=BORDER, padding=5,
+                        insertcolor=TEXT)
+        style.map("TEntry", fieldbackground=[("disabled", WINDOW)], foreground=[("disabled", MUTED)])
+        # Поле с недопустимым значением: красная рамка и подпись. Стиль ставится
+        # виджету явно из валидаторов настроек, пока пользователь не исправит ввод.
+        style.configure("Error.TEntry", fieldbackground="#fdf1f2", foreground="#8b2833",
+                        bordercolor="#c2565e", padding=5, insertcolor="#8b2833")
+        style.configure("TCombobox", fieldbackground=PAPER, foreground=TEXT, bordercolor=BORDER,
+                        arrowcolor=MUTED, padding=5)
+        style.map("TCombobox", fieldbackground=[("readonly", PAPER), ("disabled", WINDOW)],
+                  foreground=[("disabled", MUTED), ("readonly", TEXT)])
+        style.configure("TCheckbutton", background=PAPER, foreground=TEXT, font=("Segoe UI", 10))
+        style.map("TCheckbutton", background=[("active", PAPER)], foreground=[("disabled", MUTED)])
+        style.configure("TLabelframe", background=PAPER, foreground=TEXT, bordercolor=BORDER)
+        style.configure("TLabelframe.Label", background=PAPER, foreground=BLUE, font=("Segoe UI", 10, "bold"))
+        style.configure("TNotebook", background=WINDOW, borderwidth=0, tabmargins=(0, 8, 0, 0))
+        style.configure("TNotebook.Tab", background="#e8ebf3", foreground=MUTED, padding=(14, 7),
+                        font=("Segoe UI", 10))
+        style.map("TNotebook.Tab", background=[("selected", PAPER)], foreground=[("selected", BLUE)],
+                  expand=[("selected", (0, 2, 0, 0))])
+        style.configure("Vertical.TScrollbar", troughcolor=WINDOW, background=BORDER, bordercolor=WINDOW,
+                        arrowcolor=MUTED, relief="flat")
+        style.configure("Horizontal.TScale", background=PAPER, troughcolor="#e8ebf3", bordercolor=BORDER)
+        style.configure("Red.TLabel", background=WINDOW, foreground="#b3261e", font=("Segoe UI", 13, "bold"))
+        style.configure("Green.TLabel", background=WINDOW, foreground=GREEN, font=("Segoe UI", 13, "bold"))
+        style.configure("Yellow.TLabel", background=WINDOW, foreground="#8a5521", font=("Segoe UI", 13, "bold"))
+        style.configure("Audio.Horizontal.TProgressbar", troughcolor="#e8ebf3", background="#4a8a66", thickness=12)
+        configure_recorder_styles(self.root)
 
     def create_ui(self):
         menu = tk.Menu(self.root)
         file_menu = tk.Menu(menu, tearoff=0)
         file_menu.add_command(label="Настройки", command=self.open_settings_window)
-        file_menu.add_separator()
+        file_menu.add_command(label="Последняя запись", command=self.show_latest_recording)
         file_menu.add_command(label="Свернуть в трей", command=self.minimize_to_tray)
-        # Главное закрытие программы теперь делается из иконки в трее:
-        # правой кнопкой мыши -> «Закрыть программу». Крестик окна только сворачивает.
+        file_menu.add_separator()
         file_menu.add_command(label="Закрыть программу", command=self.exit_app)
         menu.add_cascade(label="Файл", menu=file_menu)
         self.root.config(menu=menu)
 
-        main = ttk.Frame(self.root)
-        main.pack(fill="both", expand=True, padx=12, pady=12)
-
-        left = ttk.Frame(main, width=345)
-        left.pack(side="left", fill="y", padx=(0, 12))
-        left.pack_propagate(False)
-
-        right = ttk.Frame(main)
-        right.pack(side="right", fill="both", expand=True)
-
-        self.create_left_panel(left)
-        self.create_right_panel(right)
-
-    def create_left_panel(self, parent):
-        quick_box = ttk.LabelFrame(parent, text="Быстрый доступ")
-        quick_box.pack(fill="x", pady=(0, 10))
-
-        ttk.Button(
-            quick_box,
-            text="⚙ Настройки",
-            command=self.open_settings_window,
-        ).pack(fill="x", padx=10, pady=(10, 8))
-
-        ttk.Label(
-            quick_box,
-            text="Все параметры записи находятся в отдельном окне настроек. Настроил один раз — закрыл окно. Если папка программы доступна для записи, настройки сохраняются рядом с программой; если нет — в локальной папке пользователя.",
-            wraplength=310,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-
-        info_box = ttk.LabelFrame(parent, text="Текущие параметры")
-        info_box.pack(fill="x", pady=(0, 10))
-
-        ttk.Label(info_box, text="Папка сохранения:").pack(anchor="w", padx=10, pady=(10, 2))
-        ttk.Label(info_box, textvariable=self.output_folder, wraplength=310, foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 8))
-
-        ttk.Label(info_box, text="Имя видео:").pack(anchor="w", padx=10, pady=(0, 2))
-        ttk.Label(info_box, text="Запись экрана [дата и время сохранения]", foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 8))
-
-        quality_row = ttk.Frame(info_box)
-        quality_row.pack(fill="x", padx=10, pady=(0, 10))
-        ttk.Label(quality_row, text="Формат:").grid(row=0, column=0, sticky="w", pady=2)
-        ttk.Label(quality_row, textvariable=self.format_var, foreground="#cfcfcf").grid(row=0, column=1, sticky="w", padx=(8, 0), pady=2)
-        ttk.Label(quality_row, text="FPS:").grid(row=1, column=0, sticky="w", pady=2)
-        ttk.Label(quality_row, textvariable=self.fps_var, foreground="#cfcfcf").grid(row=1, column=1, sticky="w", padx=(8, 0), pady=2)
-        ttk.Label(quality_row, text="Подстройка FPS:").grid(row=2, column=0, sticky="w", pady=2)
-        self.auto_adjust_fps_text = tk.StringVar()
-        self.update_auto_adjust_fps_text()
-        ttk.Label(quality_row, textvariable=self.auto_adjust_fps_text, foreground="#cfcfcf").grid(row=2, column=1, sticky="w", padx=(8, 0), pady=2)
-        ttk.Label(quality_row, text="Видео:").grid(row=3, column=0, sticky="w", pady=2)
-        ttk.Label(quality_row, textvariable=self.video_bitrate_var, foreground="#cfcfcf").grid(row=3, column=1, sticky="w", padx=(8, 0), pady=2)
-        ttk.Label(quality_row, text="Захват:").grid(row=4, column=0, sticky="w", pady=2)
-        ttk.Label(quality_row, textvariable=self.capture_method_var, foreground="#cfcfcf", wraplength=220).grid(row=4, column=1, sticky="w", padx=(8, 0), pady=2)
-        ttk.Label(quality_row, text="Кодер:").grid(row=5, column=0, sticky="w", pady=2)
-        ttk.Label(quality_row, textvariable=self.encoder_var, foreground="#cfcfcf", wraplength=220).grid(row=5, column=1, sticky="w", padx=(8, 0), pady=2)
-        ttk.Label(quality_row, text="Аудио:").grid(row=6, column=0, sticky="w", pady=2)
-        ttk.Label(quality_row, textvariable=self.audio_bitrate_var, foreground="#cfcfcf").grid(row=6, column=1, sticky="w", padx=(8, 0), pady=2)
-        ttk.Label(quality_row, text="Курсор:").grid(row=7, column=0, sticky="w", pady=2)
-        self.cursor_state_text = tk.StringVar()
-        self.update_cursor_state_text()
-        ttk.Label(quality_row, textvariable=self.cursor_state_text, foreground="#cfcfcf", wraplength=220).grid(row=7, column=1, sticky="w", padx=(8, 0), pady=2)
-
-        draw_box = ttk.LabelFrame(parent, text="Плавающая панель")
-        draw_box.pack(fill="x")
-        ttk.Checkbutton(
-            draw_box,
-            text="Плавающая панель включена всегда",
-            variable=self.draw_enabled_var,
-            state="disabled",
-        ).pack(anchor="w", padx=10, pady=(10, 4))
-        ttk.Label(
-            draw_box,
-            text="Панель висит поверх рабочего стола, раскрывается при наведении на индикатор ● и умеет запускать/останавливать запись, ставить паузу и рисовать поверх экрана.",
-            wraplength=310,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-
-    def open_settings_window(self):
-        if getattr(self, "is_recording", False) or getattr(self, "is_finalizing", False):
-            self.status_var.set("Настройки заблокированы до окончания записи и сохранения файла.")
-            return
-        if self.settings_window is not None:
-            try:
-                if self.settings_window.winfo_exists():
-                    self.settings_window.deiconify()
-                    self.settings_window.lift()
-                    self.settings_window.focus_force()
-                    self.refresh_audio_devices(silent=True)
-                    self.start_audio_meters()
-                    self.schedule_audio_device_refresh(90000)
-                    return
-            except Exception:
-                self.settings_window = None
-
-        window = tk.Toplevel(self.root)
-        self.settings_window = window
-        window.title("Настройки записи")
-        window.geometry("620x640")
-        window.minsize(560, 540)
-        window.configure(bg="#1e1e1e")
-        # В минимальном режиме root скрыт. Если сделать settings transient к
-        # скрытому root, окно настроек может оказаться за другими окнами или не
-        # попасть на панель задач. Привязываем transient только когда root видим.
-        try:
-            if str(self.root.state()) != "withdrawn":
-                window.transient(self.root)
-        except Exception:
-            pass
-        try:
-            window.lift()
-            window.focus_force()
-            window.attributes("-topmost", True)
-            window.after(250, lambda: window.attributes("-topmost", False))
-            window.after(80, lambda: self.maximize_settings_window(window))
-        except Exception:
-            pass
-
-        def on_close():
-            if getattr(self, "screenshot_hotkey_capture_active", False):
-                self.cancel_screenshot_hotkey_capture()
-            self.save_settings()
-            self.mic_combo = None
-            self.system_combo = None
-            self.webcam_combo = None
-            self.hotkey_combo = None
-            self.screenshot_hotkey_combo = None
-            self.settings_window = None
-            self.cancel_audio_device_refresh()
-            self.stop_audio_meters(join_timeout=0.35)
-            try:
-                window.destroy()
-            except Exception:
-                pass
-
-        window.protocol("WM_DELETE_WINDOW", on_close)
-
-        root_frame = ttk.Frame(window)
-        root_frame.pack(fill="both", expand=True, padx=12, pady=12)
-
-        header = ttk.Frame(root_frame)
-        header.pack(fill="x", pady=(0, 10))
-        ttk.Label(header, text="Настройки", font=("Segoe UI", 15, "bold")).pack(side="left")
-        ttk.Button(header, text="Закрыть", command=on_close).pack(side="right")
-
-        notebook = ttk.Notebook(root_frame)
-        notebook.pack(fill="both", expand=True)
-
-        save_tab_outer = ttk.Frame(notebook)
-        video_tab_outer = ttk.Frame(notebook)
-        audio_tab_outer = ttk.Frame(notebook)
-        screenshot_tab_outer = ttk.Frame(notebook)
-        extra_tab_outer = ttk.Frame(notebook)
-        logs_tab_outer = ttk.Frame(notebook)
-
-        notebook.add(save_tab_outer, text="Сохранение")
-        notebook.add(video_tab_outer, text="Видео")
-        notebook.add(audio_tab_outer, text="Звук")
-        notebook.add(screenshot_tab_outer, text="Скриншот")
-        notebook.add(extra_tab_outer, text="Дополнительно")
-        notebook.add(logs_tab_outer, text="Логи проблем")
-
-        save_tab = self.create_scrollable_settings_tab(save_tab_outer)
-        video_tab = self.create_scrollable_settings_tab(video_tab_outer)
-        audio_tab = self.create_scrollable_settings_tab(audio_tab_outer)
-        screenshot_tab = self.create_scrollable_settings_tab(screenshot_tab_outer)
-        extra_tab = self.create_scrollable_settings_tab(extra_tab_outer)
-        logs_tab = self.create_scrollable_settings_tab(logs_tab_outer)
-
-        # -------- Сохранение --------
-        save_box = ttk.LabelFrame(save_tab, text="Файл")
-        save_box.pack(fill="x", padx=10, pady=10)
-        ttk.Label(save_box, text="Папка сохранения:").pack(anchor="w", padx=10, pady=(10, 2))
-        folder_row = ttk.Frame(save_box)
-        folder_row.pack(fill="x", padx=10, pady=(0, 8))
-        ttk.Entry(folder_row, textvariable=self.output_folder).pack(side="left", fill="x", expand=True)
-        ttk.Button(folder_row, text="...", width=4, command=self.choose_folder).pack(side="right", padx=(6, 0))
-
-        ttk.Label(save_box, text="Имя видео создаётся автоматически:").pack(anchor="w", padx=10, pady=(0, 2))
-        ttk.Label(save_box, text="Запись экрана [дата и время сохранения]", foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 10))
-
-        ttk.Label(save_box, text="Формат видео:").pack(anchor="w", padx=10, pady=(0, 2))
-        ttk.Combobox(save_box, textvariable=self.format_var, values=VIDEO_FORMATS, state="readonly").pack(fill="x", padx=10, pady=(0, 10))
-
-        settings_file_box = ttk.LabelFrame(save_tab, text="Файл настроек")
-        settings_file_box.pack(fill="x", padx=10, pady=(0, 10))
-        ttk.Label(settings_file_box, text="settings.json сохраняется в первой доступной для записи папке:", foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(10, 2))
-        ttk.Label(settings_file_box, text=str(SETTINGS_PATH), wraplength=540, foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 6))
-        ttk.Label(settings_file_box, text="Логи проблем сохраняются здесь; каждая запись получает отдельную папку:", foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 2))
-        ttk.Label(settings_file_box, text=str(LOGS_DIR), wraplength=540, foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 10))
-
-        # -------- Видео --------
-        video_box = ttk.LabelFrame(video_tab, text="Качество видео")
-        video_box.pack(fill="x", padx=10, pady=10)
-
-        grid = ttk.Frame(video_box)
-        grid.pack(fill="x", padx=10, pady=10)
-        grid.columnconfigure(1, weight=1)
-
-        ttk.Label(grid, text="FPS:").grid(row=0, column=0, sticky="w", pady=4)
-        ttk.Combobox(grid, textvariable=self.fps_var, values=["30", "60", "72", "75", "90", "120", "144", "165", "240"], state="readonly").grid(row=0, column=1, sticky="ew", pady=4)
-        ttk.Checkbutton(
-            grid,
-            text="Подстраивать FPS под герцовку монитора",
-            variable=self.auto_adjust_fps_var,
-        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 6))
-
-        ttk.Label(grid, text="Битрейт видео, Мбит/с:").grid(row=2, column=0, sticky="w", pady=4)
-        ttk.Entry(grid, textvariable=self.video_bitrate_var).grid(row=2, column=1, sticky="ew", pady=4)
-        ttk.Label(grid, text="1–100").grid(row=2, column=2, sticky="w", padx=(8, 0), pady=4)
-
-        ttk.Label(grid, text="Способ захвата:").grid(row=3, column=0, sticky="w", pady=4)
-        ttk.Combobox(grid, textvariable=self.capture_method_var, values=CAPTURE_METHODS, state="readonly").grid(row=3, column=1, columnspan=2, sticky="ew", pady=4)
-
-        ttk.Label(grid, text="Кодирование:").grid(row=4, column=0, sticky="w", pady=4)
-        ttk.Combobox(grid, textvariable=self.encoder_var, values=ENCODER_METHODS, state="readonly").grid(row=4, column=1, columnspan=2, sticky="ew", pady=4)
-
-        monitor_count = detect_monitor_count()
-        if monitor_count > 1:
-            ttk.Label(grid, text="Монитор (ddagrab):").grid(row=10, column=0, sticky="w", pady=4)
-            ttk.Combobox(
-                grid,
-                textvariable=self.monitor_index_var,
-                values=[str(i + 1) for i in range(monitor_count)],
-                state="readonly",
-                width=6,
-            ).grid(row=10, column=1, sticky="w", pady=4)
-
-        ttk.Label(
-            video_box,
-            text="Запись области экрана — кнопкой «⬚ Область» на плавающей панели: выделяешь область и запись стартует сразу. Обычная «⏺ Запись» пишет весь экран.",
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 8))
-
-        ttk.Checkbutton(grid, text="Показывать курсор при записи", variable=self.cursor_visible_var).grid(row=5, column=0, columnspan=3, sticky="w", pady=(10, 2))
-        ttk.Label(grid, text="Размер курсора в видео:").grid(row=6, column=0, sticky="w", pady=4)
-        ttk.Combobox(
-            grid,
-            textvariable=self.cursor_size_percent_var,
-            values=[str(value) for value in RECORDING_CURSOR_SIZE_PERCENT_OPTIONS],
-            state="readonly",
-            width=8,
-        ).grid(row=6, column=1, sticky="w", pady=4)
-        ttk.Label(grid, text="%").grid(row=6, column=2, sticky="w", padx=(8, 0), pady=4)
-        ttk.Label(
-            grid,
-            text="100% — системный курсор. Другой размер записывается как стандартная стрелка.",
-            foreground="#cfcfcf",
-            wraplength=520,
-        ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(0, 4))
-        ttk.Checkbutton(grid, text="Подсветка курсора", variable=self.cursor_highlight_var).grid(row=8, column=0, columnspan=3, sticky="w", pady=2)
-        ttk.Label(grid, text="Размер подсветки:").grid(row=9, column=0, sticky="w", pady=4)
-        ttk.Scale(grid, from_=20, to=200, variable=self.cursor_highlight_size_var, orient="horizontal").grid(row=9, column=1, sticky="ew", pady=4)
-        ttk.Label(grid, textvariable=self.cursor_highlight_size_var, width=4).grid(row=9, column=2, sticky="w", padx=(8, 0), pady=4)
-
-        ttk.Label(
-            video_box,
-            text="Рекомендуемый режим: захват «Авто — ddagrab, потом GDI», кодирование NVIDIA NVENC, запись на SSD. В режиме ddagrab + NVENC кадры передаются напрямую из D3D11 в видеокодер без скачивания на CPU. Итоговый файл получает ровную частоту кадров (CFR). Если включена галочка подстройки, FPS автоматически приводится к частоте монитора. Если ddagrab недоступен, программа сама перейдёт на запасной GDI.",
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-
-        webcam_box = ttk.LabelFrame(video_tab, text="Вебкамера")
-        webcam_box.pack(fill="x", padx=10, pady=(0, 10))
-        ttk.Label(webcam_box, text="Камера для кнопки «📷 Вебкамера»:").pack(anchor="w", padx=10, pady=(10, 2))
-        webcam_row = ttk.Frame(webcam_box)
-        webcam_row.pack(fill="x", padx=10, pady=(0, 8))
-        self.webcam_combo = ttk.Combobox(
-            webcam_row,
-            textvariable=self.webcam_device_var,
-            values=self.webcam_devices,
-            state="readonly",
+        icons = self.root.recorder_icons
+        self.body = ttk.Frame(self.root, style="Screen.TFrame")
+        self.body.pack(fill="both", expand=True)
+        self.tab_bar = ttk.Frame(self.body, padding=(22, 14, 22, 0), style="Screen.TFrame")
+        self.tab_bar.pack(fill="x")
+        tab_holder = ttk.Frame(self.tab_bar, padding=3, style="ScreenModes.TFrame")
+        tab_holder.pack(side="left")
+        self.tab_setup_button = ttk.Button(
+            tab_holder, text="  Запись экрана", command=self.show_recording_setup,
+            style="ScreenModeOn.TButton", cursor="hand2",
         )
-        self.webcam_combo.pack(side="left", fill="x", expand=True)
-        ttk.Button(
-            webcam_row,
-            text="Обновить",
-            command=lambda: self.refresh_webcam_devices(silent=False),
-        ).pack(side="right", padx=(8, 0))
-        ttk.Label(
-            webcam_box,
-            text="Окно вебкамеры открывается поверх других окон и попадает в запись экрана. Его можно двигать и растягивать за края.",
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
+        self.tab_setup_button.grid(row=0, column=0, sticky="ew")
+        self.tab_recordings_button = ttk.Button(
+            tab_holder, text="  Последние записи", command=self.show_recordings_tab,
+            style="ScreenMode.TButton", cursor="hand2",
+        )
+        self.tab_recordings_button.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self.tab_settings_button = ttk.Button(
+            tab_holder, text="  Настройки", command=self.open_settings_window,
+            style="ScreenMode.TButton", cursor="hand2",
+        )
+        self.tab_settings_button.grid(row=0, column=2, sticky="ew", padx=(4, 0))
+        self.tab_about_button = ttk.Button(
+            tab_holder, text="  О программе", command=lambda: self.show_recording_tab("about"),
+            style="ScreenMode.TButton", cursor="hand2",
+        )
+        self.tab_about_button.grid(row=0, column=3, sticky="ew", padx=(4, 0))
+        main_tab_labels = (
+            (self.tab_setup_button, "  Запись экрана", "  Запись"),
+            (self.tab_recordings_button, "  Последние записи", "  Записи"),
+            (self.tab_settings_button, "  Настройки", "  Настройки"),
+            (self.tab_about_button, "  О программе", "  О программе"),
+        )
+        tab_layout = None
 
-        # -------- Звук --------
-        audio_box = ttk.LabelFrame(audio_tab, text="Устройства и громкость")
-        audio_box.pack(fill="x", padx=10, pady=10)
+        def fit_main_tabs(event):
+            nonlocal tab_layout
+            scale = float(self.root.tk.call("tk", "scaling")) * 0.75
+            available = event.width - 44
+            compact = available < 485 * scale
+            columns = 2 if available < 400 * scale else 4
+            if tab_layout == (compact, columns):
+                return
+            tab_layout = (compact, columns)
+            for index, (button, full, short) in enumerate(main_tab_labels):
+                button.configure(text=short if compact else full)
+                row, column = divmod(index, columns)
+                button.grid_configure(row=row, column=column, padx=(4 if column else 0, 0),
+                                      pady=(4 if row else 0, 0))
 
-        ttk.Label(audio_box, text="Микрофон:").pack(anchor="w", padx=10, pady=(10, 2))
-        self.mic_combo = ttk.Combobox(audio_box, textvariable=self.mic_device_var, values=self.mic_audio_devices, state="readonly")
-        self.mic_combo.pack(fill="x", padx=10, pady=(0, 6))
+        self.tab_bar.bind("<Configure>", fit_main_tabs)
+        main = ttk.Frame(self.body, padding=(22, 17), style="Screen.TFrame")
+        main.pack(fill="both", expand=True)
+        self.main_content = main
+        title = ttk.Frame(main, style="Screen.TFrame")
+        title.pack(fill="x", pady=(0, 12))
+        ttk.Label(title, text="Запись экрана", style="ScreenTitle.TLabel").pack(side="left")
 
-        mic_vol_row = ttk.Frame(audio_box)
-        mic_vol_row.pack(fill="x", padx=10)
-        ttk.Label(mic_vol_row, text="Громкость микрофона:").pack(side="left")
-        ttk.Label(mic_vol_row, textvariable=self.mic_volume_var).pack(side="right")
-        ttk.Scale(audio_box, from_=0, to=200, variable=self.mic_volume_var, orient="horizontal").pack(fill="x", padx=10, pady=(0, 4))
+        self.setup_controls = []
+        self.showing_result = False
+        self.setup_window_height = 480
+        self.result_available = False
+        self.show_result_after_screenshot = False
+        self.capture_source = "monitor"
+        self.capture_selection_active = False
+        self._restore_recording_window = False
+        self.main_audio_check_active = False
+        self.region_summary = tk.StringVar()
+        self.source_summary = tk.StringVar()
+        self.monitor_index_var.trace_add("write", self.refresh_recording_source)
+        self.output_summary = tk.StringVar()
+        self.hotkey_summary = tk.StringVar()
+        for var in (self.output_folder, self.format_var, self.fps_var, self.auto_adjust_fps_var):
+            var.trace_add("write", self.refresh_output_summary)
+        self.hotkey_var.trace_add("write", self.refresh_hotkey_summary)
+        self.refresh_output_summary()
+        self.refresh_hotkey_summary()
+        # Сводка вкладки «Обзор» и подсказки вкладки «Файл» пересчитываются с
+        # задержкой после любого изменения влияющих настроек.
+        for var in (
+            self.output_folder, self.format_var, self.fps_var, self.auto_adjust_fps_var,
+            self.video_bitrate_var, self.encoder_var, self.mic_device_var,
+            self.system_device_var, self.monitor_index_var,
+            self.hotkey_var, self.pause_hotkey_var, self.screenshot_hotkey_var,
+        ):
+            var.trace_add("write", self.schedule_settings_overview_refresh)
 
-        mic_meter_row = ttk.Frame(audio_box)
-        mic_meter_row.pack(fill="x", padx=10, pady=(0, 8))
-        ttk.Label(mic_meter_row, text="Индикатор:", width=12).pack(side="left")
-        ttk.Progressbar(mic_meter_row, variable=self.mic_level_var, maximum=100, style="Audio.Horizontal.TProgressbar").pack(side="left", fill="x", expand=True)
-        ttk.Label(mic_meter_row, textvariable=self.mic_level_text, width=5).pack(side="right")
+        columns = ttk.Frame(main, style="Screen.TFrame")
+        columns.pack(fill="x")
+        columns.columnconfigure(0, weight=53, uniform="setup")
+        columns.columnconfigure(1, weight=47, uniform="setup")
+        capture = ttk.Frame(columns, style="ScreenCard.TFrame", padding=(14, 12))
+        capture.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        audio = ttk.Frame(columns, style="ScreenCard.TFrame", padding=(14, 12))
+        audio.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
-        ttk.Label(audio_box, text="Звук компьютера:").pack(anchor="w", padx=10, pady=(0, 2))
-        self.system_combo = ttk.Combobox(audio_box, textvariable=self.system_device_var, values=self.system_audio_devices, state="readonly")
-        self.system_combo.pack(fill="x", padx=10, pady=(0, 6))
+        ttk.Label(capture, text="Что записать", style="ScreenHeading.TLabel").pack(anchor="w")
+        modes = ttk.Frame(capture, padding=3, style="ScreenModes.TFrame")
+        modes.pack(fill="x", pady=(10, 10))
+        modes.columnconfigure((0, 1), weight=1, uniform="capture_mode")
+        self.use_monitor_button = ttk.Button(modes, text="  Монитор", image=icons.get("monitor"), compound="left",
+                                             command=self.use_monitor_source, style="ScreenButton.TButton", cursor="hand2")
+        self.use_monitor_button.grid(row=0, column=0, sticky="ew")
+        self.use_area_button = ttk.Button(modes, text="  Область", image=icons.get("area"), compound="left",
+                                          command=self.use_area_source, style="ScreenButton.TButton", cursor="hand2")
+        self.use_area_button.grid(row=0, column=1, sticky="ew")
+        source_row = ttk.Frame(capture, style="ScreenWhite.TFrame")
+        source_row.pack(fill="x")
+        source_text = ttk.Frame(source_row, style="ScreenWhite.TFrame")
+        source_text.pack(side="left", fill="x", expand=True)
+        ttk.Label(source_text, textvariable=self.source_summary, style="ScreenHeading.TLabel").pack(anchor="w")
+        ttk.Label(source_text, textvariable=self.region_summary, style="ScreenDetail.TLabel").pack(anchor="w", pady=(4, 0))
+        self.choose_source_button = ttk.Button(source_row, text="Выбрать", command=self.choose_capture_source,
+                                               style="ScreenButton.TButton", cursor="hand2")
+        self.choose_source_button.pack(side="right")
+        self.monitor_menu = tk.Menu(self.choose_source_button, tearoff=0)
+        self.setup_controls.extend((self.use_monitor_button, self.use_area_button, self.choose_source_button))
 
-        sys_vol_row = ttk.Frame(audio_box)
-        sys_vol_row.pack(fill="x", padx=10)
-        ttk.Label(sys_vol_row, text="Громкость звука компьютера:").pack(side="left")
-        ttk.Label(sys_vol_row, textvariable=self.system_volume_var).pack(side="right")
-        ttk.Scale(audio_box, from_=0, to=200, variable=self.system_volume_var, orient="horizontal").pack(fill="x", padx=10, pady=(0, 4))
-
-        sys_meter_row = ttk.Frame(audio_box)
-        sys_meter_row.pack(fill="x", padx=10, pady=(0, 8))
-        ttk.Label(sys_meter_row, text="Индикатор:", width=12).pack(side="left")
-        ttk.Progressbar(sys_meter_row, variable=self.system_level_var, maximum=100, style="Audio.Horizontal.TProgressbar").pack(side="left", fill="x", expand=True)
-        ttk.Label(sys_meter_row, textvariable=self.system_level_text, width=5).pack(side="right")
-
-        ttk.Label(audio_box, text="Битрейт аудио:").pack(anchor="w", padx=10, pady=(0, 2))
-        ttk.Combobox(audio_box, textvariable=self.audio_bitrate_var, values=["128k", "192k", "256k", "320k"], state="readonly").pack(fill="x", padx=10, pady=(0, 10))
-
-        ttk.Button(audio_tab, text="Обновить список аудиоустройств", command=lambda: self.refresh_audio_devices(silent=False)).pack(anchor="w", padx=10, pady=(0, 8))
-        ttk.Label(
-            audio_tab,
-            text="Для звука компьютера НЕ выбирай микрофон, Line In или Focusrite Analogue 1+2 — это входы, они не пишут Telegram/YouTube/игры. Выбирай «Звук компьютера (по умолчанию Windows)» или конкретный «WASAPI loopback: Динамики/Наушники». Если FFmpeg без WASAPI, программа попробует записать системный звук напрямую через Windows CoreAudio loopback.",
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-
-        # -------- Скриншот --------
-        screenshot_box = ttk.LabelFrame(screenshot_tab, text="Снимок выбранной области")
-        screenshot_box.pack(fill="x", padx=10, pady=10)
-        ttk.Label(screenshot_box, text="Клавиша или сочетание для снимка:").pack(anchor="w", padx=10, pady=(10, 2))
-        self.screenshot_hotkey_display_var.set(self.screenshot_hotkey_var.get())
-        self.screenshot_hotkey_combo = ttk.Entry(
-            screenshot_box,
-            textvariable=self.screenshot_hotkey_display_var,
-            state="readonly",
+        ttk.Label(audio, text="Звук в записи", style="ScreenHeading.TLabel").pack(anchor="w")
+        self.main_audio_combos = {}
+        self.main_audio_toggles = {}
+        self.main_audio_switches = {}
+        self.last_enabled_audio_choice = {}
+        for source, label, var, default, level, level_text in (
+            ("mic", "Микрофон", self.mic_device_var, MIC_AUDIO_DEFAULT, self.mic_level_var, self.mic_level_text),
+            ("system", "Звук компьютера", self.system_device_var, SYSTEM_AUDIO_DEFAULT, self.system_level_var, self.system_level_text),
+        ):
+            row = ttk.Frame(audio, style="ScreenWhite.TFrame")
+            row.pack(fill="x", pady=(6, 2))
+            icon = icons.get("mic" if source == "mic" else "speaker")
+            ttk.Label(row, text=f"  {label}", image=icon, compound="left", style="ScreenWhite.TLabel").pack(side="left")
+            enabled = tk.BooleanVar(value=var.get() != NO_AUDIO)
+            toggle = ttk.Checkbutton(
+                row, text="Вкл.", variable=enabled, style="ScreenSwitch.TCheckbutton",
+                command=lambda s=source, v=var, d=default, e=enabled: self.toggle_main_audio(s, v, d, e),
+            )
+            toggle.pack(side="right")
+            combo = ttk.Combobox(audio, textvariable=var, state="readonly", style="Screen.TCombobox")
+            combo.pack(fill="x")
+            meter = ttk.Frame(audio, style="ScreenWhite.TFrame")
+            meter.pack(fill="x", pady=(4, 0))
+            ttk.Label(meter, textvariable=level_text, style="ScreenWhite.TLabel", width=5, anchor="e").pack(side="right")
+            ttk.Progressbar(
+                meter, orient="horizontal", maximum=100,
+                variable=level, style="Screen.Horizontal.TProgressbar",
+            ).pack(side="left", padx=(0, 6), fill="x", expand=True)
+            self.setup_controls.append(toggle)
+            self.main_audio_combos[source] = combo
+            self.main_audio_toggles[source] = enabled
+            self.main_audio_switches[source] = toggle
+            var.trace_add("write", lambda *_args, s=source, v=var: self.refresh_main_audio(s, v))
+            self.refresh_main_audio(source, var)
+        self.refresh_main_audio_choices()
+        self.check_audio_button = ttk.Button(
+            audio, text="Проверить звук", command=self.toggle_inline_audio_check, style="ScreenSoft.TButton",
             cursor="hand2",
         )
-        self.screenshot_hotkey_combo.pack(fill="x", padx=10, pady=(0, 8))
-        self.screenshot_hotkey_combo.bind("<Button-1>", self.on_screenshot_hotkey_field_clicked)
-        self.screenshot_hotkey_combo.bind("<Return>", self.on_screenshot_hotkey_field_clicked)
-        self.screenshot_hotkey_combo.bind("<space>", self.on_screenshot_hotkey_field_clicked)
-        ttk.Label(
-            screenshot_box,
-            text="Нажми прямо на поле выше, затем нужную клавишу или сочетание. Поддерживается Print Screen. Esc отменяет выбор. Одна буква тоже допустима, но будет срабатывать при обычном наборе текста.",
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
+        self.check_audio_button.pack(anchor="w", pady=(8, 0))
+        self.setup_controls.append(self.check_audio_button)
 
-        screenshot_actions = ttk.Frame(screenshot_box)
-        screenshot_actions.pack(fill="x", padx=10, pady=(0, 8))
-        ttk.Button(
-            screenshot_actions,
-            text="Выбрать область и скопировать",
-            command=self.take_screenshot,
-        ).pack(side="left")
-        ttk.Label(
-            screenshot_box,
-            textvariable=self.screenshot_status_var,
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-        ttk.Label(
-            screenshot_tab,
-            text="После нажатия клавиши выдели область мышью. Изображение копируется в буфер обмена Windows и не сохраняется в файл. Вставить его можно сочетанием Ctrl+V.",
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-
-        # -------- Дополнительно --------
-        extra_box = ttk.LabelFrame(extra_tab, text="Поведение программы")
-        extra_box.pack(fill="x", padx=10, pady=10)
-        ttk.Label(extra_box, text="Размер плавающей кнопки:").pack(anchor="w", padx=10, pady=(10, 2))
-        floating_size_row = ttk.Frame(extra_box)
-        floating_size_row.pack(fill="x", padx=10, pady=(0, 8))
-        tk.Scale(
-            floating_size_row,
-            from_=24,
-            to=72,
-            resolution=1,
-            variable=self.floating_panel_size_var,
-            orient="horizontal",
-            showvalue=False,
-            bg="#1e1e1e",
-            fg="white",
-            troughcolor="#333333",
-            highlightthickness=0,
-        ).pack(side="left", fill="x", expand=True)
-        ttk.Label(floating_size_row, textvariable=self.floating_panel_size_var, width=4).pack(side="right", padx=(8, 0))
-
-        ttk.Label(extra_box, text="Клавиша / сочетание для старта/остановки записи:").pack(anchor="w", padx=10, pady=(0, 2))
-        self.hotkey_combo = ttk.Combobox(
-            extra_box,
-            textvariable=self.hotkey_var,
-            values=["f8", "f9", "f10", "ctrl+shift+r", "ctrl+alt+r", "ctrl+alt+f9"],
+        destination = ttk.Frame(main, style="Screen.TFrame")
+        destination.pack(fill="x", pady=(12, 0))
+        choose = ttk.Button(
+            destination, text="Изменить папку", command=self.choose_folder, style="ScreenCanvasButton.TButton",
+            cursor="hand2",
         )
-        self.hotkey_combo.pack(fill="x", padx=10, pady=(0, 8))
+        choose.pack(side="right", padx=(10, 0))
+        self.setup_controls.append(choose)
+        self.destination_label = ttk.Label(
+            destination, textvariable=self.output_summary, wraplength=480,
+            image=icons.get("folder"), compound="left", style="Screen.TLabel",
+        )
+        self.destination_label.pack(side="left", fill="x", expand=True)
 
-        ttk.Checkbutton(
-            extra_box,
-            text="Запускать программу в трее и показывать плавающую кнопку при старте Windows",
-            variable=self.startup_tray_var,
-        ).pack(anchor="w", padx=10, pady=(0, 10))
+        self.recording_footer = ttk.Frame(self.body, style="ScreenWhite.TFrame", padding=(22, 10))
+        self.recording_footer.pack(side="bottom", fill="x", before=main)
+        self.footer_rule = tk.Frame(self.body, height=1, bg=BORDER)
+        self.footer_rule.pack(side="bottom", fill="x", before=main)
+        ttk.Button(
+            self.recording_footer, text="  Скриншот", image=icons.get("camera"), compound="left",
+            command=self.take_screenshot, style="ScreenButton.TButton", cursor="hand2",
+        ).pack(side="left")
+        self.start_button = ttk.Button(
+            self.recording_footer, text="●  Начать запись", command=self.start_recording,
+            style="ScreenPrimary.TButton", cursor="hand2",
+        )
+        self.start_button.pack(side="right")
+        # «Пауза» и «Стоп» всегда видны на панели, но включены только во время
+        # записи. Так кнопки не «прыгают» при старте и остановке.
+        self.pause_button = ttk.Button(
+            self.recording_footer, text="  Пауза", image=icons.get("pause"), compound="left",
+            command=self.toggle_pause, state="disabled",
+            style="ScreenButton.TButton", cursor="hand2",
+        )
+        self.pause_button.pack(side="right", padx=(0, 6))
+        self.stop_button = ttk.Button(
+            self.recording_footer, text="  Стоп", image=icons.get("stop"), compound="left",
+            command=self.stop_recording, state="disabled", style="ScreenPrimary.TButton", cursor="hand2",
+        )
+        self.stop_button.pack(side="right")
+        self.hotkey_hint = ttk.Label(self.recording_footer, textvariable=self.hotkey_summary, style="ScreenDetail.TLabel")
+        self.hotkey_hint.pack(side="right", padx=10)
+        self.recording_status = ttk.Frame(main, style="Screen.TFrame")
+        ttk.Label(self.recording_status, textvariable=self.timer_var, style="Screen.TLabel").pack(side="left", padx=(0, 8))
+        self.recorder_status_label = ttk.Label(
+            self.recording_status, textvariable=self.status_var, wraplength=470, style="ScreenMuted.TLabel",
+        )
+        self.recorder_status_label.pack(side="left", fill="x", expand=True)
+        self.create_recordings_tab(self.body)
+        self.settings_page = ttk.Frame(self.body, padding=(22, 17), style="Screen.TFrame")
+        self.settings_page_visible = False
+        self.about_page = None
+        self.root.bind("<Configure>", self.resize_recording_window, add="+")
+        self.root.bind("<Unmap>", self.on_recorder_window_hidden, add="+")
+        self.root.bind("<Map>", self.on_recorder_window_shown, add="+")
+        self.rec_indicator_var.trace_add("write", self.update_recorder_controls)
+        self.refresh_recording_source()
 
-        ttk.Label(extra_box, text="Авто-остановка через, минут (0 — выключено):").pack(anchor="w", padx=10, pady=(0, 2))
-        ttk.Entry(extra_box, textvariable=self.auto_stop_minutes_var, width=8).pack(anchor="w", padx=10, pady=(0, 8))
-        ttk.Checkbutton(extra_box, text="Обратный отсчёт 3-2-1 перед записью", variable=self.countdown_enabled_var).pack(anchor="w", padx=10, pady=(0, 4))
-        ttk.Checkbutton(extra_box, text="Показывать нажатые клавиши в записи", variable=self.show_keys_overlay_var).pack(anchor="w", padx=10, pady=(0, 4))
-        ttk.Checkbutton(extra_box, text="После «Стоп» открывать папку и выделять записанное видео", variable=self.open_folder_after_stop_var).pack(anchor="w", padx=10, pady=(0, 10))
+    def set_pause_button(self, state, text):
+        """Ставит кнопке «Пауза» состояние, подпись и подходящий значок.
 
-        ttk.Label(
-            extra_tab,
-            text="Настройки применяются автоматически и сохраняются в доступной для записи папке settings.",
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
+        Символы «⏸» и «▶» из шрифта вставали выше строки текста, поэтому значок
+        рисуется картинкой и стоит на одной линии с подписью.
+        """
+        icon_kind = "play" if str(text).lstrip().startswith("▶") else "pause"
+        label = str(text).lstrip("⏸▶⏳ ").strip()
+        icons = getattr(self.root, "recorder_icons", {}) or {}
+        icon = icons.get(icon_kind)
+        self.pause_button.configure(
+            state=state,
+            text=f"  {label}" if icon else label,
+            image=icon if icon else "",
+        )
 
-        # -------- Логи проблем --------
-        logs_main_box = ttk.LabelFrame(logs_tab, text="Запись логов для исправления багов")
-        logs_main_box.pack(fill="x", padx=10, pady=10)
-        ttk.Checkbutton(
-            logs_main_box,
-            text="Писать логи проблем",
-            variable=self.problem_logs_enabled_var,
-        ).pack(anchor="w", padx=10, pady=(10, 6))
-        ttk.Label(
-            logs_main_box,
-            text=(
-                "Когда включено, каждая запись создаёт отдельную папку с датой и временем: "
-                "резюме для нейросети, события JSONL, FFmpeg-команды, подробный лог, ошибки и снимок настроек. "
-                "Когда выключено, подробные папки сессий не создаются."
-            ),
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
+    def update_recorder_controls(self, *_args):
+        recording = self.is_recording and not self.is_finalizing
+        if recording:
+            self.start_button.pack_forget()
+            self.hotkey_hint.pack_forget()
+            self.recording_status.pack(fill="x", pady=(5, 0))
+        else:
+            self.start_button.pack(side="right")
+            self.hotkey_hint.pack(side="right", padx=10)
+            status = self.rec_indicator_var.get()
+            if status == "● Готово к записи":
+                self.recording_status.pack_forget()
+            else:
+                self.recording_status.pack(fill="x", pady=(5, 0))
+        # «Пауза» и «Стоп» остаются на своих местах всегда: раньше кнопки
+        # появлялись и исчезали при старте/остановке, и пользователь не мог
+        # понять, куда они делись. Их состояние настраивают обработчики записи.
 
-        logs_retention_box = ttk.LabelFrame(logs_tab, text="Автоудаление и размер")
-        logs_retention_box.pack(fill="x", padx=10, pady=(0, 10))
-        logs_grid = ttk.Frame(logs_retention_box)
-        logs_grid.pack(fill="x", padx=10, pady=10)
-        logs_grid.columnconfigure(1, weight=1)
+    def _install_scale_click_to_position(self, widget, variable=None, from_value=0, to_value=100, on_change=None):
+        """Клик по дорожке сразу ставит ползунок в точку клика.
 
-        ttk.Label(logs_grid, text="Хранить обычные логи, дней:").grid(row=0, column=0, sticky="w", pady=4)
-        ttk.Entry(logs_grid, textvariable=self.problem_logs_retention_days_var, width=10).grid(row=0, column=1, sticky="w", pady=4)
-        ttk.Label(logs_grid, text="0 — не удалять").grid(row=0, column=2, sticky="w", padx=(8, 0), pady=4)
+        Стандартный Scale при клике по дорожке двигается только на ~10% диапазона,
+        поэтому точное значение приходилось добывать долгим перетаскиванием тонкого
+        ползунка. Здесь клик переносит ползунок точно под курсор; дальше значение
+        можно подправить перетаскиванием или стрелками с клавиатуры.
+        """
+        dragging = False
 
-        ttk.Label(logs_grid, text="Хранить логи с ошибками, дней:").grid(row=1, column=0, sticky="w", pady=4)
-        ttk.Entry(logs_grid, textvariable=self.problem_logs_error_retention_days_var, width=10).grid(row=1, column=1, sticky="w", pady=4)
-        ttk.Label(logs_grid, text="рекомендуется дольше").grid(row=1, column=2, sticky="w", padx=(8, 0), pady=4)
+        def set_at_pointer(event):
+            # Tk учитывает реальные края дорожки, размер ручки и DPI.
+            value = int(round(widget.get(event.x, event.y)))
+            value = max(min(from_value, to_value), min(max(from_value, to_value), value))
+            if widget.get() != value:
+                widget.set(value)
+                if on_change is not None:
+                    on_change(value)
 
-        ttk.Label(logs_grid, text="Максимум одного файла лога, МБ:").grid(row=2, column=0, sticky="w", pady=4)
-        ttk.Entry(logs_grid, textvariable=self.problem_logs_max_file_mb_var, width=10).grid(row=2, column=1, sticky="w", pady=4)
-        ttk.Label(logs_grid, text="0.2–20 МБ").grid(row=2, column=2, sticky="w", padx=(8, 0), pady=4)
+        def press(event):
+            nonlocal dragging
+            dragging = not widget.instate(("disabled",))
+            if dragging:
+                widget.focus_set()
+                # Нажатие на ручку не должно сдвигать уже выбранное значение.
+                if not widget.identify(event.x, event.y).endswith("slider"):
+                    set_at_pointer(event)
+            return "break"
 
-        ttk.Checkbutton(
-            logs_retention_box,
-            text="Автоочистка старых логов при запуске программы",
-            variable=self.problem_logs_cleanup_on_start_var,
-        ).pack(anchor="w", padx=10, pady=(0, 4))
-        ttk.Checkbutton(
-            logs_retention_box,
-            text="Сохранять логи успешных записей",
-            variable=self.problem_logs_keep_successful_var,
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-        ttk.Label(
-            logs_retention_box,
-            text=(
-                "Если снять галочку с успешных записей, после удачного сохранения видео папка логов этой записи "
-                "будет удаляться автоматически. При ошибке лог всегда сохраняется, чтобы можно было исправить программу."
-            ),
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
+        def move(event):
+            if dragging and not widget.instate(("disabled",)):
+                set_at_pointer(event)
+            return "break"
 
-        logs_actions_box = ttk.LabelFrame(logs_tab, text="Папка логов и ручное управление")
-        logs_actions_box.pack(fill="x", padx=10, pady=(0, 10))
-        ttk.Label(logs_actions_box, text="Папка логов проблем:", foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(10, 2))
-        ttk.Label(logs_actions_box, text=str(LOGS_DIR), wraplength=540, foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 8))
-        ttk.Label(logs_actions_box, textvariable=self.problem_logs_status_var, wraplength=540, foreground="#cfcfcf").pack(anchor="w", padx=10, pady=(0, 8))
+        def release(event):
+            nonlocal dragging
+            dragging = False
+            return "break"
 
-        logs_buttons = ttk.Frame(logs_actions_box)
-        logs_buttons.pack(fill="x", padx=10, pady=(0, 10))
-        ttk.Button(logs_buttons, text="Открыть папку логов", command=self.open_problem_logs_folder).pack(side="left", padx=(0, 8))
-        ttk.Button(logs_buttons, text="Очистить старые сейчас", command=self.cleanup_problem_logs_manual).pack(side="left", padx=(0, 8))
-        ttk.Button(logs_buttons, text="Удалить все логи", command=self.delete_all_problem_logs_prompt).pack(side="left")
+        # Обрабатываем весь жест: один только break на Button-1 запрещал
+        # стандартному TScale запомнить начало перетаскивания.
+        widget.bind("<Button-1>", press, add="+")
+        widget.bind("<B1-Motion>", move, add="+")
+        widget.bind("<ButtonRelease-1>", release, add="+")
 
-        ttk.Label(
-            logs_tab,
-            text=(
-                "Оптимальный режим для отправки нейросети: логи включены, обычные логи 30 дней, "
-                "логи с ошибками 90 дней, лимит 2 МБ на файл. Так папка остаётся лёгкой, но содержит всё важное."
-            ),
-            wraplength=540,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
+    def on_recorder_window_hidden(self, event):
+        if event.widget is self.root and not self._exiting:
+            self.stop_inline_audio_check()
 
-        self.update_problem_logs_status_text()
+    def on_recorder_window_shown(self, event):
+        # Окно вернули из трея или свернули/развернули — индикаторы должны
+        # соответствовать тому, видно ли окно сейчас.
+        if event.widget is self.root and not self._exiting:
+            self.root.after(200, self.sync_audio_meters)
 
-        self.refresh_audio_devices(silent=True)
-        self.refresh_webcam_devices(silent=True)
-        self.start_audio_meters()
-        self.schedule_audio_device_refresh(90000)
-        window.lift()
-        window.focus_force()
-
-    def maximize_settings_window(self, window):
-        try:
-            if window is None or not window.winfo_exists():
-                return
+    def resize_recording_window(self, event):
+        if event.widget is not self.root:
+            return
+        # <Configure> приходит потоком при каждом шаге растягивания окна.
+        # Раньше каждая пара событий пересчитывала wraplength трёх надписей и
+        # перекомпоновывала всё окно, из-за чего изменение размера «залипало».
+        # Теперь пересчёт выполняется один раз после короткой паузы.
+        if getattr(self, "_resize_job", None) is not None:
             try:
-                window.state("zoomed")
-                return
+                self.root.after_cancel(self._resize_job)
             except Exception:
                 pass
-            sw = max(1, int(window.winfo_screenwidth()))
-            sh = max(1, int(window.winfo_screenheight()))
-            window.geometry(f"{sw}x{sh}+0+0")
+        self._resize_job = self.root.after(40, self._apply_recording_window_resize)
+
+    def _apply_recording_window_resize(self):
+        self._resize_job = None
+        try:
+            width = self.root.winfo_width()
+        except Exception:
+            return
+        try:
+            self.destination_label.configure(wraplength=max(180, width - 206))
+            self.recorder_status_label.configure(wraplength=max(160, width - 233))
+            self.result_label.configure(wraplength=max(180, width - 72))
         except Exception:
             pass
 
-    def create_scrollable_settings_tab(self, parent):
-        container = ttk.Frame(parent)
-        container.pack(fill="both", expand=True)
-        canvas = tk.Canvas(container, bg="#1e1e1e", highlightthickness=0, bd=0)
-        scrollbar = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
-        content = ttk.Frame(canvas)
-        window_id = canvas.create_window((0, 0), window=content, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
+    def refresh_output_summary(self, *_args):
+        # В строке папки остаётся только сам путь: формат и режим FPS повторяли
+        # настройки и занимали место в нижней строке окна.
+        folder = str(resolve_recording_output_folder(self.output_folder.get()))
+        display = folder if len(folder) <= 68 else f"{folder[:30]}…{folder[-33:]}"
+        self.output_summary.set(f"  {display}")
 
-        def update_scrollregion(_event=None):
-            try:
-                canvas.configure(scrollregion=canvas.bbox("all"))
-            except Exception:
-                pass
+    def refresh_hotkey_summary(self, *_args):
+        hotkey = self.hotkey_var.get().strip()
+        names = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt"}
+        self.hotkey_summary.set("+".join(names.get(part, part.upper()) for part in hotkey.split("+")))
 
-        def update_content_width(event):
-            try:
-                canvas.itemconfigure(window_id, width=event.width)
-            except Exception:
-                pass
-
-        def on_mousewheel(event):
-            try:
-                delta = int(-1 * (event.delta / 120))
-                canvas.yview_scroll(delta, "units")
-            except Exception:
-                pass
-
-        content.bind("<Configure>", update_scrollregion)
-        canvas.bind("<Configure>", update_content_width)
-        for widget in (canvas, content):
-            widget.bind("<MouseWheel>", on_mousewheel, add="+")
-            widget.bind("<Button-4>", lambda _event: canvas.yview_scroll(-1, "units"), add="+")
-            widget.bind("<Button-5>", lambda _event: canvas.yview_scroll(1, "units"), add="+")
-
-        def install_mousewheel_bindings():
-            def walk(widget):
+    def refresh_main_audio_choices(self):
+        for source, attr in (("mic", "mic_audio_devices"), ("system", "system_audio_devices")):
+            values = getattr(self, attr)
+            combo = getattr(self, "main_audio_combos", {}).get(source)
+            if combo is not None:
+                combo.configure(values=values)
+            # Списки устройств обновляются и на плавающей панели.
+            panel_combo = getattr(self, "extra_audio_combos", {}).get(source)
+            if panel_combo is not None:
                 try:
-                    widget.bind("<MouseWheel>", on_mousewheel, add="+")
-                    widget.bind("<Button-4>", lambda _event: canvas.yview_scroll(-1, "units"), add="+")
-                    widget.bind("<Button-5>", lambda _event: canvas.yview_scroll(1, "units"), add="+")
-                    children = widget.winfo_children()
-                except Exception:
-                    children = []
-                for child in children:
-                    walk(child)
-            walk(content)
-            update_scrollregion()
-
-        self.root.after(120, install_mousewheel_bindings)
-        return content
-
-    def create_right_panel(self, parent):
-        top = ttk.Frame(parent)
-        top.pack(fill="x", pady=(0, 8))
-
-        ttk.Label(top, text="Управление записью", font=("Segoe UI", 14, "bold")).pack(side="left")
-        self.rec_label = ttk.Label(top, textvariable=self.rec_indicator_var, style="Green.TLabel")
-        self.rec_label.pack(side="right", padx=(12, 0))
-        ttk.Label(top, textvariable=self.timer_var, font=("Segoe UI", 14, "bold")).pack(side="right")
-
-        controls = ttk.Frame(parent)
-        controls.pack(fill="x", pady=(0, 12))
-        self.start_button = ttk.Button(controls, text="● Начать запись", command=self.start_recording)
-        self.start_button.pack(side="left", padx=(0, 8))
-        self.pause_button = ttk.Button(controls, text="⏸ Пауза", command=self.toggle_pause, state="disabled")
-        self.pause_button.pack(side="left", padx=(0, 8))
-        self.stop_button = ttk.Button(controls, text="■ Остановить и сохранить", command=self.stop_recording, state="disabled")
-        self.stop_button.pack(side="left", padx=(0, 8))
-
-        info = ttk.LabelFrame(parent, text="Режим записи")
-        info.pack(fill="x", pady=(0, 10))
-        ttk.Label(
-            info,
-            text="Предпросмотр видео убран полностью. Теперь программа не делает второй захват экрана и не тратит ресурсы на отрисовку превью во время записи.",
-            wraplength=560,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(10, 6))
-        ttk.Label(
-            info,
-            text="Для самой плавной записи выбери FPS, равный или кратный частоте монитора, либо включи галочку автоматической подстройки FPS. Битрейт видео вводится в настройках числом от 1 до 100 Мбит/с.",
-            wraplength=560,
-            foreground="#cfcfcf",
-        ).pack(anchor="w", padx=10, pady=(0, 10))
-
-        bottom = ttk.Frame(parent)
-        bottom.pack(fill="x", pady=(10, 0))
-        ttk.Label(bottom, text="Статус:").pack(side="left")
-        ttk.Label(bottom, textvariable=self.status_var, wraplength=600).pack(side="left", padx=(6, 0))
-
-        quick_actions = ttk.Frame(parent)
-        quick_actions.pack(fill="x", pady=(10, 0))
-        self.open_output_folder_button = ttk.Button(
-            quick_actions,
-            text="Открыть папку с видео",
-            command=self.open_last_output_folder,
-            state="disabled",
-        )
-        self.open_output_folder_button.pack(side="left", padx=(0, 8))
-        self.open_log_button = ttk.Button(
-            quick_actions,
-            text="Открыть лог",
-            command=self.open_last_log,
-            state="disabled",
-        )
-        self.open_log_button.pack(side="left")
-        self.trim_button = ttk.Button(
-            quick_actions,
-            text="Обрезать концы",
-            command=self.trim_last_output_dialog,
-            state="disabled",
-        )
-        self.trim_button.pack(side="left", padx=(8, 0))
-        self.make_gif_button = ttk.Button(
-            quick_actions,
-            text="Сделать GIF",
-            command=self.make_gif_from_last_output,
-            state="disabled",
-        )
-        self.make_gif_button.pack(side="left", padx=(8, 0))
-
-    def set_settings_window_enabled(self, enabled):
-        """Блокирует параметры записи на время записи/сохранения.
-
-        Менять FPS, формат, устройства звука или кодер во время записи нельзя:
-        сегменты могут получиться с разными параметрами, а concat -c copy потом
-        собирает повреждённый файл.
-        """
-        state = "normal" if enabled else "disabled"
-        combo_state = "readonly" if enabled else "disabled"
-
-        def walk(widget):
-            try:
-                children = widget.winfo_children()
-            except Exception:
-                children = []
-            for child in children:
-                try:
-                    cls = child.winfo_class()
-                    text = ""
-                    try:
-                        text = str(child.cget("text"))
-                    except Exception:
-                        pass
-                    if cls in ("TEntry", "Entry"):
-                        child.configure(state=state)
-                    elif cls in ("TCombobox",):
-                        child.configure(state=combo_state)
-                    elif cls in ("TScale", "Scale", "TCheckbutton", "Checkbutton"):
-                        child.configure(state=state)
-                    elif cls in ("TButton", "Button") and text not in ("Закрыть",):
-                        child.configure(state=state)
+                    panel_combo.configure(values=values)
                 except Exception:
                     pass
-                walk(child)
 
+    def refresh_main_audio(self, source, var):
+        choice = var.get()
+        enabled = choice != NO_AUDIO
+        if enabled:
+            self.last_enabled_audio_choice[source] = choice
+        self.main_audio_toggles[source].set(enabled)
+        self.main_audio_switches[source].configure(text="Вкл." if enabled else "Выкл.")
+
+    def toggle_main_audio(self, source, var, default, enabled):
+        choice = self.last_enabled_audio_choice.get(source, default)
+        if choice not in self.main_audio_combos[source]["values"]:
+            choice = default
+        var.set(choice if enabled.get() else NO_AUDIO)
+
+    def toggle_inline_audio_check(self):
+        """Перепроверяет устройства и заново запускает индикаторы уровня.
+
+        Уровни теперь работают сами, пока окно видно, поэтому кнопка не
+        «включает проверку», а перезапускает её — удобно после подключения
+        нового микрофона или динамиков.
+        """
+        if self.is_starting or self.is_recording or self.is_finalizing:
+            return
+        for selected, label in (
+            (self.mic_device_var, self.mic_level_text),
+            (self.system_device_var, self.system_level_text),
+        ):
+            if selected.get() != NO_AUDIO:
+                label.set("…")
+        self.refresh_audio_devices(silent=False)
+        self.schedule_meter_restart()
+
+    def stop_inline_audio_check(self):
+        """Гасит индикаторы и обнуляет показания, пока их не видно."""
+        self.main_audio_check_active = False
+        self.stop_audio_meters(join_timeout=0.02)
         try:
-            if self.settings_window is not None and self.settings_window.winfo_exists():
-                walk(self.settings_window)
+            self.mic_level_var.set(0)
+            self.system_level_var.set(0)
+            self.mic_level_text.set("0%")
+            self.system_level_text.set("0%")
         except Exception:
             pass
+
+    def use_monitor_source(self, _event=None):
+        self._pending_region = None
+        self.capture_source = "monitor"
+        self.refresh_recording_source()
+
+    def use_area_source(self):
+        self.capture_source = "area"
+        self.refresh_recording_source()
+
+    def choose_capture_source(self):
+        if self.capture_source == "area":
+            self.select_recording_area()
+            return
+        self.monitor_menu.delete(0, "end")
+        for index, (_x, _y, width, height) in enumerate(self.get_monitor_rects(), start=1):
+            self.monitor_menu.add_command(
+                label=f"Монитор {index}  ·  {width} × {height}",
+                command=lambda selected=index: self.monitor_index_var.set(str(selected)),
+            )
+        button = self.choose_source_button
+        self.monitor_menu.post(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+        self.monitor_menu.focus_set()
+
+    def refresh_recording_source(self, *_args):
+        uses_area = self.capture_source == "area"
+        self.use_monitor_button.configure(style="ScreenModeOn.TButton" if not uses_area else "ScreenMode.TButton")
+        self.use_area_button.configure(style="ScreenModeOn.TButton" if uses_area else "ScreenMode.TButton")
+        if uses_area and self._pending_region:
+            _x, _y, width, height = self._pending_region
+            self.source_summary.set("Выбранная область")
+            self.region_summary.set(f"{width} × {height}")
+        elif uses_area:
+            self.source_summary.set("Область экрана")
+            self.region_summary.set("Выберите прямоугольник на экране")
+        else:
+            displays = self.get_monitor_rects()
+            index = self.get_configured_monitor_index(len(displays))
+            _x, _y, width, height = displays[index]
+            self.source_summary.set(f"Монитор {index + 1}")
+            self.region_summary.set(f"{width} × {height}")
+        self.schedule_settings_overview_refresh()
+
+    def select_recording_area(self, start_after_select=False):
+        """Выбор области экрана.
+
+        С плавающей панели («Записать область») после выделения запись
+        начинается сразу — отдельно нажимать «Запись» не нужно.
+        """
+        if (self.is_recording or self.is_starting or self.is_finalizing
+                or self.capture_selection_active or self._screenshot_in_progress):
+            return
+        self.capture_selection_active = True
+        show_main = self.root.state() in ("normal", "zoomed")
+        overlay = self.annotation_overlay
+        self.stop_inline_audio_check()
+        if show_main:
+            self.root.withdraw()
+        if overlay:
+            overlay.hide_toolbar()
+            overlay.hide_layer()
+            if overlay.bubble:
+                overlay.bubble.withdraw()
+        self.root.update_idletasks()
+
+        def apply_area(region):
+            self.capture_selection_active = False
+            if not self.running or self._exiting:
+                return
+            start_now = bool(region and start_after_select)
+            if region:
+                self._pending_region = region
+                self.use_area_source()
+            # Возвращаем плавающий индикатор: во время записи он нужен для стопа.
+            if overlay is self.annotation_overlay and overlay is not None:
+                if overlay.pen_active:
+                    overlay.show_layer()
+                else:
+                    overlay.show_bubble_only()
+                if overlay.toolbar_pinned and not start_now:
+                    overlay.show_toolbar()
+            if start_now:
+                self.diagnostic_log("recording_area_selected_start", {
+                    "capture_region": region,
+                    "capture_source": self.capture_source,
+                })
+                self.start_recording()
+                return
+            self.show_recording_setup()
+            self.show_recorder_window()
+
+        self.select_capture_region(on_done=apply_area)
+
+    def show_recorder_window(self):
+        if getattr(self, "_exiting", False) or self.capture_selection_active or self._screenshot_in_progress:
+            return
+        self._restore_recording_window = False
+        self.minimize_when_tray_ready = False
+        if self.is_recording or self.is_starting:
+            self.show_recording_setup()
+        self.refresh_recording_source()
+        self.update_after_recording_buttons()
+        self.root.deiconify()
+        self.root.lift()
+        self.root.after(200, self.sync_audio_meters)
+
+    def hide_recorder_for_capture(self):
+        self.stop_inline_audio_check()
+        self._restore_recording_window = self.root.state() in ("normal", "zoomed")
+        if self._restore_recording_window:
+            self.root.withdraw()
+            self.root.update_idletasks()
+
+    def restore_recorder_after_capture(self):
+        if self._restore_recording_window:
+            self.show_recorder_window()
+
+    def show_recording_setup(self):
+        """Вкладка «Запись экрана»: выбор источника и старт записи."""
+        self.root.minsize(660, 470)
+        if self.root.state() != "zoomed" and self.root.winfo_height() < 470:
+            self.root.geometry(f"{max(660, self.root.winfo_width())}x{self.setup_window_height}")
+        self.show_recording_tab("setup")
+
+    def show_recordings_tab(self):
+        """Вкладка «Последние записи»: карточка последней записи и список файлов."""
+        if self.is_starting or self.is_recording or self.is_finalizing:
+            return
+        self.show_recording_tab("recordings")
+        self.show_recorder_window()
+
+    def show_recording_tab(self, tab):
+        """Переключает вкладки главного окна."""
+        buttons = {
+            "setup": getattr(self, "tab_setup_button", None),
+            "recordings": getattr(self, "tab_recordings_button", None),
+            "settings": getattr(self, "tab_settings_button", None),
+            "about": getattr(self, "tab_about_button", None),
+        }
+        for name, button in buttons.items():
+            if button is None:
+                continue
+            try:
+                button.configure(style="ScreenModeOn.TButton" if name == tab else "ScreenMode.TButton")
+            except Exception:
+                pass
+        self.showing_result = tab == "recordings"
+        self.settings_page_visible = tab == "settings"
+        if not self.settings_page_visible:
+            self.cancel_settings_widget_reveal()
+            self.commit_settings_hotkeys()
+            self.commit_settings_retention()
+        if tab != "about" and getattr(self, "about_page", None) is not None:
+            self.about_page.pack_forget()
+        if tab == "setup":
+            self.recordings_tab.pack_forget()
+            self.settings_page.pack_forget()
+            if not self.main_content.winfo_manager():
+                self.main_content.pack(fill="both", expand=True)
+            if not self.recording_footer.winfo_manager():
+                self.recording_footer.pack(side="bottom", fill="x", before=self.main_content)
+                self.footer_rule.pack(side="bottom", fill="x", before=self.main_content)
+        elif tab == "recordings":
+            self.main_content.pack_forget()
+            self.settings_page.pack_forget()
+            self.recording_footer.pack_forget()
+            self.footer_rule.pack_forget()
+            if not self.recordings_tab.winfo_manager():
+                self.recordings_tab.pack(fill="both", expand=True)
+            self.refresh_recent_recordings()
+        elif tab == "about":
+            self.main_content.pack_forget()
+            self.recordings_tab.pack_forget()
+            self.settings_page.pack_forget()
+            self.recording_footer.pack_forget()
+            self.footer_rule.pack_forget()
+            if self.about_page is None:
+                self.about_page = AboutPage(self.body, APP_TITLE, APP_BUILD)
+            self.about_page.pack(fill="both", expand=True)
+        else:
+            self.main_content.pack_forget()
+            self.recordings_tab.pack_forget()
+            self.recording_footer.pack_forget()
+            self.footer_rule.pack_forget()
+            if not self.settings_page.winfo_manager():
+                self.settings_page.pack(fill="both", expand=True)
+            self.ensure_settings_page_built()
+            self.on_settings_tab_changed()
+        if tab != "settings":
+            self.cancel_audio_device_refresh()
+            self.sync_audio_meters()
+
+    def show_settings_tab(self):
+        """Открывает настройки вкладкой главного окна.
+
+        Во время записи вкладку можно открыть, но параметры заблокированы —
+        об этом говорит жёлтый баннер над разделами, а поля неактивны.
+        """
+        self.show_recorder_window()
+        self.show_recording_tab("settings")
+
+    def show_latest_recording(self):
+        if self.is_recording or self.is_starting or self.is_finalizing:
+            return
+        self.show_recording_tab("recordings")
+        self.show_recorder_window()

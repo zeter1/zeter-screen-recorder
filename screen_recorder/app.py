@@ -1,4 +1,5 @@
 from .shared import *
+from .settings_model import RecordingSettingsSnapshot
 from .mixins.ui import UiMixin
 from .mixins.file_tools import FileToolsMixin
 from .mixins.settings import SettingsMixin
@@ -62,10 +63,10 @@ class ScreenRecorderProWin11(
         # Поток DXcam читает только кэшированные координаты служебных окон,
         # иначе остановка из плавающей панели могла зависать на winfo/update_idletasks.
         self.gui_thread_ident = threading.get_ident()
-        self.root.title("Screen Recorder Pro — Windows 11")
-        self.root.geometry("980x560")
-        self.root.minsize(860, 480)
-        self.root.configure(bg="#1e1e1e")
+        self.root.title(APP_TITLE)
+        self.root.geometry("860x480")
+        self.root.minsize(660, 470)
+        self.root.configure(bg="#f2f4f8")
 
         self.diagnostic_started_perf = time.perf_counter()
         self.diagnostic_session_id = f"{datetime.now().strftime('%Y-%m-%d_%H-%M-%S-%f')[:-3]}_pid{os.getpid()}"
@@ -138,6 +139,9 @@ class ScreenRecorderProWin11(
         # FFmpeg/DXcam ещё готовятся.
         self.is_starting = False
         self._stop_after_start_requested = False
+        # Стоп, нажатый во время перехода паузы/продолжения/восстановления,
+        # выполняется сразу после завершения перехода без второго клика.
+        self._stop_after_transition_requested = False
         self.running = True
         self.initializing = True
         self.finalize_thread = None
@@ -202,7 +206,7 @@ class ScreenRecorderProWin11(
         self.last_video_timing_summary = None
         self.last_frame_content_analysis = None
         self.last_ai_smoothness_report = None
-        self.recording_settings_snapshot = None
+        self.recording_settings_snapshot: RecordingSettingsSnapshot | None = None
         self.recording_output_folder_snapshot = None
         self._psutil_system_cpu_warmed = False
         self._psutil_processes = {}
@@ -225,12 +229,17 @@ class ScreenRecorderProWin11(
         self.segment_started_at = None
         self.recorded_seconds = 0.0
         self.recorded_wall_seconds = 0.0
+        # True, если медиа-счётчик хотя бы раз заполнялся wall-clock fallback:
+        # итоговая проверка не сравнивает его с длительностью файла.
+        self._media_counter_has_wall_fallback = False
         self.output_path = None
         self.pending_output_path = None
         self.last_output_path = None
         self.last_debug_log_path = None
 
         self.meter_queue = queue.Queue()
+        self.audio_meter_lock = threading.RLock()
+        self._pending_meter_cleanup = set()
         self.audio_meter_processes = {}
         self.audio_meter_threads = {}
         self.audio_meters_running = False
@@ -255,6 +264,7 @@ class ScreenRecorderProWin11(
         self.hotkey_poll_job = None
         self.hotkey_action_queue = queue.Queue()
         self.hotkey_handle = None
+        self.pause_hotkey_handle = None
         self.screenshot_hotkey_handle = None
         self.screenshot_hotkey_backup_handle = None
         self.screenshot_hotkey_backend = None
@@ -322,8 +332,9 @@ class ScreenRecorderProWin11(
 
         self.tray_icon = None
         self.tray_thread = None
-        self.tray_ready_event = threading.Event()
-        self.tray_error = None
+        self.tray_confirmed = False
+        self.tray_setup_job = None
+        self.minimize_when_tray_ready = False
         self.tray_unavailable_warned = False
         self.annotation_overlay = None
         self.webcam_preview = None
@@ -397,6 +408,8 @@ class ScreenRecorderProWin11(
         self._cursor_bitmap_cache = None
         self.startup_tray_var = tk.BooleanVar(value=bool(self.settings.get("startup_tray", False)))
         self.hotkey_var = tk.StringVar(value=self.settings.get("hotkey", "ctrl+shift+r"))
+        saved_pause_hotkey = str(self.settings.get("pause_hotkey", "") or "").strip()
+        self.pause_hotkey_var = tk.StringVar(value=saved_pause_hotkey or PAUSE_HOTKEY_DEFAULT)
         self.screenshot_hotkey_var = tk.StringVar(value=str(self.settings.get("screenshot_hotkey", "f10") or "f10"))
         self.screenshot_hotkey_display_var = tk.StringVar(value=self.screenshot_hotkey_var.get())
         self.screenshot_hotkey_combo = None
@@ -429,6 +442,7 @@ class ScreenRecorderProWin11(
         self.problem_logs_cleanup_on_start_var = tk.BooleanVar(value=bool(self.settings.get("problem_logs_cleanup_on_start", True)))
         self.problem_logs_keep_successful_var = tk.BooleanVar(value=bool(self.settings.get("problem_logs_keep_successful", True)))
         self.problem_logs_status_var = tk.StringVar(value="")
+        self.problem_log_size_pending = False
 
         self._keys_overlay = None
         self._keys_overlay_label = None
@@ -449,20 +463,30 @@ class ScreenRecorderProWin11(
 
         self.status_var = tk.StringVar(value="Готово")
         self.timer_var = tk.StringVar(value="00:00:00")
-        self.rec_indicator_var = tk.StringVar(value="● READY")
+        self.rec_indicator_var = tk.StringVar(value="● Готово к записи")
         self.mic_level_var = tk.DoubleVar(value=0)
         self.system_level_var = tk.DoubleVar(value=0)
         self.mic_level_text = tk.StringVar(value="0%")
         self.system_level_text = tk.StringVar(value="0%")
 
         self.audio_devices = [NO_AUDIO]
+        self.device_probe_active = ()
+        self.device_probe_pending = set()
+        self.device_probe_notice = set()
+        self.device_probe_generation = 0
         self.dshow_audio_devices = []
         self.wasapi_capture_devices = []
         self.wasapi_render_devices = []
         self.mic_audio_devices = [NO_AUDIO, MIC_AUDIO_DEFAULT]
         self.system_audio_devices = [NO_AUDIO, SYSTEM_AUDIO_DEFAULT, SYSTEM_AUDIO_COMMUNICATION]
+        if saved_mic_device not in self.mic_audio_devices:
+            self.mic_audio_devices.append(saved_mic_device)
+        if saved_system_device not in self.system_audio_devices:
+            self.system_audio_devices.append(saved_system_device)
         self.webcam_devices = [WEBCAM_AUTO]
         self.settings_window = None
+        self.settings_notebook = self.settings_audio_tab = self.settings_video_tab = self.settings_logs_tab = None
+        self.settings_overview_tab = self.settings_file_tab = self.settings_controls_tab = None
         self.mic_combo = None
         self.system_combo = None
         self.webcam_combo = None
@@ -480,8 +504,6 @@ class ScreenRecorderProWin11(
         self.setup_styles()
         self.create_ui()
         self.bind_setting_traces()
-        self.refresh_audio_devices(silent=True)
-        self.refresh_webcam_devices(silent=True)
         self.initializing = False
         self.log_startup_snapshot("ui_initialized")
         self.update_problem_logs_status_text()
@@ -501,13 +523,19 @@ class ScreenRecorderProWin11(
         # Если предыдущая версия была закрыта неудачно, она могла оставить
         # фоновые ffmpeg.exe от аудио-индикаторов или временной записи.
         # Чистим только процессы с характерными командами этой программы.
-        self.cleanup_stale_ffmpeg_processes_from_previous_runs()
+        # PowerShell-перечисление занимает секунды, поэтому чистим в фоне,
+        # чтобы не задерживать появление окна и панели.
+        try:
+            threading.Thread(
+                target=self.cleanup_stale_ffmpeg_processes_from_previous_runs,
+                name="stale_ffmpeg_cleanup",
+                daemon=True,
+            ).start()
+        except Exception:
+            self.cleanup_stale_ffmpeg_processes_from_previous_runs()
 
-        self.register_hotkey(source="startup_initial", recovery_attempt=0)
-        self.schedule_startup_hotkey_recovery()
         self.process_hotkey_actions()
-        # Аудио-индикаторы нужны только когда открыто окно настроек. При обычной
-        # работе в трее два лишних ffmpeg-процесса не запускаем.
+        # Индикаторы работают при проверке звука или в открытых настройках.
         self.stop_audio_meters(join_timeout=0.02)
         self.schedule_audio_device_refresh()
         self.root.after(600, self.start_background_preparation)
@@ -519,9 +547,16 @@ class ScreenRecorderProWin11(
         self.update_audio_levels_from_queue()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
-        # Запуск теперь всегда минимальный: главное окно скрыто, программа
-        # находится в трее, а на экране остаётся только плавающая панель записи.
-        self.root.after(250, self.start_minimal_panel_mode)
+        # Ручной запуск показывает готовое окно до опроса устройств, панели и трея.
+        self.startup_ui_job = None
+        self.startup_map_binding = None
+        if self.started_from_windows_startup:
+            self.startup_ui_job = self.root.after_idle(self.complete_ui_startup)
+        else:
+            self.startup_map_binding = self.start_button.bind("<Map>", self.schedule_ui_startup, add="+")
+            # Windows сначала рисует фон окна, затем размещает дочерние элементы.
+            self.root.attributes("-alpha", 0.0)
+            self.root.deiconify()
 
         # Восстановление после сбоя: если прошлый сеанс упал, в .recording_temp
         # остались сегменты — предложим собрать их в готовое видео.
@@ -535,3 +570,20 @@ class ScreenRecorderProWin11(
                 "Для portable/EXE-сборки FFmpeg должен поставляться вместе с программой. "
                 "При запуске из исходников установи FFmpeg и добавь его в PATH."
             )
+
+    def schedule_ui_startup(self, event):
+        if event.widget is self.start_button and self.running and not self._exiting and self.startup_ui_job is None:
+            self.start_button.unbind("<Map>", self.startup_map_binding)
+            self.startup_map_binding = None
+            self.startup_ui_job = self.root.after_idle(self.complete_ui_startup)
+
+    def complete_ui_startup(self):
+        self.startup_ui_job = None
+        if not self.running or self._exiting:
+            return
+        if not self.started_from_windows_startup:
+            self.root.attributes("-alpha", 1.0)
+        self.start_minimal_panel_mode()
+        self.register_hotkey(source="startup_initial", recovery_attempt=0)
+        self.schedule_startup_hotkey_recovery()
+        self.request_device_refresh("audio", "webcam")

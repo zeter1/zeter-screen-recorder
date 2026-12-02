@@ -16,6 +16,10 @@ concurrency:
 jobs:
   validate:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
     env:
       PYTHONUTF8: "1"
 
@@ -26,12 +30,20 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            constraints-win-py313.txt
 
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+      - name: Install dependencies (Python 3.12)
+        if: matrix.python-version == '3.12'
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Install pinned dependencies (Python 3.13)
+        if: matrix.python-version == '3.13'
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt -c constraints-win-py313.txt
 
       - name: Ensure FFmpeg is available
         shell: pwsh
@@ -42,17 +54,30 @@ jobs:
           ffmpeg -version
           ffprobe -version
 
-      - name: Compile Python sources
-        run: python -m compileall -q .
+      - name: Verify generated code map
+        run: python scripts/generate_code_map.py --check
 
-      - name: Verify project structure and regressions
-        run: python verify_project.py
+      - name: Check silent-exception inventory
+        run: python scripts/audit_silent_exceptions.py --check
 
-      - name: Verify capture recovery
-        run: python verify_capture_recovery.py
+      - name: Verify architecture contracts
+        run: python scripts/check_architecture.py
 
-      - name: Verify save safety
-        run: python verify_save_safety.py
+      - name: Check documentation links and navigation routes
+        run: python scripts/check_docs.py
 
-      - name: Verify recording publication
-        run: python verify_recording_publication.py
+      - name: Run isolated verification suite
+        shell: pwsh
+        run: python scripts/check_project.py --full --coverage --ffmpeg (Get-Command ffmpeg).Source
+
+      - name: Retain isolated validation evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: validation-python-${{ matrix.python-version }}
+          path: |
+            work/verification-*/report.json
+            work/verification-*/*.log
+            work/verification-*/coverage.json
+          if-no-files-found: warn
+          retention-days: 14

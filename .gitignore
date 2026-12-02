@@ -38,3 +38,12 @@ diagnostic_*.txt
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local audit copies, recording history and output (never commit)
+/work/
+/recent_recordings.json
+/recent_recordings.json.bak
+/recent_recordings.json.corrupt-*
+/Записи экрана/
+
+# .release/ and .release-binary/ are intentional workflow inputs; do not ignore globally.

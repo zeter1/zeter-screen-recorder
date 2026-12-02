@@ -1,16 +1,12 @@
 from ..shared import *
+from ..gui_dispatch import report_error
 from ..components.annotation_overlay import AnnotationOverlay
 from ..components.webcam_preview import WebcamPreviewWindow
 
 
 class OverlayControlsMixin:
     def start_minimal_panel_mode(self):
-        """Запускает программу в новом минимальном режиме.
-
-        Пользователь видит только плавающую панель записи. Главное окно
-        остаётся скрытым, иконка находится в системном трее, а настройки
-        открываются с кнопки на плавающей панели.
-        """
+        """Готовит плавающую панель и выбирает режим показа окна."""
         try:
             if not self.draw_enabled_var.get():
                 self.draw_enabled_var.set(True)
@@ -18,88 +14,99 @@ class OverlayControlsMixin:
             pass
 
         panel_ok = False
-        tray_ok = False
         try:
-            panel_ok = bool(self.show_annotation_overlay(open_toolbar=True))
+            panel_ok = bool(self.show_annotation_overlay(open_toolbar=False))
         except Exception as exc:
             self.log_exception("start_minimal_panel_mode.show_annotation_overlay", exc)
 
         try:
-            tray_ok = bool(self.ensure_tray_icon())
+            tray_ready = self.ensure_tray_icon()
         except Exception as exc:
+            tray_ready = False
             self.log_exception("start_minimal_panel_mode.ensure_tray_icon", exc)
 
-        try:
-            if panel_ok and tray_ok:
-                self.root.withdraw()
-            else:
-                # Если хотя бы один обязательный элемент минимального режима не
-                # создался, не оставляем приложение полностью невидимым.
-                self.root.deiconify()
-                self.root.lift()
-        except Exception:
-            pass
-        try:
-            if panel_ok and tray_ok:
-                self.status_var.set("Программа работает в трее. Управление записью — только через плавающую панель.")
-            else:
-                missing = []
-                if not panel_ok:
-                    missing.append("плавающая кнопка")
-                if not tray_ok:
-                    missing.append("иконка в трее")
-                self.status_var.set("Не запустились: " + ", ".join(missing))
-        except Exception:
-            pass
+        if self.started_from_windows_startup and not panel_ok:
+            self.show_recorder_window()
+        if tray_ready is False:
+            self.apply_tray_visibility(False)
+        elif panel_ok:
+            self.status_var.set("Выберите экран и звук для записи.")
         self.diagnostic_log("minimal_panel_mode_started", {
             "started_from_windows_startup": self.started_from_windows_startup,
             "floating_button_ready": panel_ok,
-            "tray_icon_ready": tray_ok,
-            "fallback_main_window_visible": not (panel_ok and tray_ok),
-        }, level="INFO" if panel_ok and tray_ok else "ERROR")
+            "tray_icon_ready": tray_ready is True,
+            "tray_setup_pending": tray_ready is None,
+        }, level="INFO" if panel_ok else "WARN")
 
     def show_annotation_overlay(self, open_toolbar=True):
+        if getattr(self, "_exiting", False):
+            return False
+        owner = self.annotation_overlay
         try:
-            if self.annotation_overlay is None:
-                self.annotation_overlay = AnnotationOverlay(self)
-            self.annotation_overlay.show_bubble_only()
-            self.annotation_overlay.update_record_controls()
+            if owner is not None and getattr(owner, "_destroyed", False) is True:
+                if not self.close_annotation_overlay():
+                    self.status_var.set("Предыдущая плавающая панель ещё не освобождена. Повтори попытку позже.")
+                    return False
+                owner = self.annotation_overlay
+            if owner is None:
+                owner = AnnotationOverlay(self, initialize=False)
+                self.annotation_overlay = owner
+                owner.initialize_ui()
+            owner.show_bubble_only()
+            owner.update_record_controls()
             if open_toolbar:
                 # При включении/старте один раз показываем панель, затем она сама свернётся.
-                self.annotation_overlay.show_toolbar()
-                self.annotation_overlay.schedule_toolbar_hide()
+                owner.show_toolbar()
+                owner.schedule_toolbar_hide()
             self.status_var.set("Плавающая панель включена: наведи на индикатор ●, чтобы открыть кнопки записи и карандаши.")
             return True
         except Exception as exc:
-            self.annotation_overlay = None
-            self.status_var.set(f"Не удалось открыть плавающую панель: {exc}")
-            self.log_exception("show_annotation_overlay", exc)
+            if owner is not None and self.annotation_overlay is owner:
+                self.close_annotation_overlay()
+            report_error(self, "show_annotation_overlay", exc)
+            try:
+                self.status_var.set(f"Не удалось открыть плавающую панель: {exc}")
+            except Exception as status_exc:
+                report_error(self, "show_annotation_overlay.status", status_exc)
             return False
 
     def close_annotation_overlay(self):
-        if self.annotation_overlay:
-            self.annotation_overlay.destroy()
-            self.annotation_overlay = None
+        owner = self.annotation_overlay
+        if owner is None:
+            return True
+        try:
+            released = owner.destroy()
+        except Exception as exc:
+            report_error(self, "close_annotation_overlay", exc)
+            return False
+        if released is True:
+            if self.annotation_overlay is owner:
+                self.annotation_overlay = None
+            return True
+        # Preserve the invalid owner for retry; never open a second owner.
+        return False
 
     def toggle_webcam_preview(self):
+        if getattr(self, "_exiting", False):
+            return
         preview = getattr(self, "webcam_preview", None)
-        try:
-            if preview is not None and preview.is_open():
+        if preview is not None:
+            if preview.is_open():
                 preview.close()
                 return
-        except Exception:
-            self.webcam_preview = None
+            if preview.has_pending_resources():
+                self.status_var.set("Предыдущая вебкамера ещё освобождается. Повтори попытку позже; при зависшем драйвере перезапусти приложение.")
+                return
 
         try:
             preview = WebcamPreviewWindow(self)
+            self.webcam_preview = preview
             if preview.is_open():
-                self.webcam_preview = preview
                 preview.lift()
                 self.status_var.set("Предпросмотр вебкамеры открыт.")
             else:
                 self.webcam_preview = None
         except Exception as exc:
-            self.webcam_preview = None
             self.status_var.set(f"Не удалось открыть вебкамеру: {exc}")
             try:
                 messagebox.showerror("Вебкамера", f"Не удалось открыть вебкамеру:\n{exc}")
@@ -114,7 +121,6 @@ class OverlayControlsMixin:
 
     def close_webcam_preview(self):
         preview = getattr(self, "webcam_preview", None)
-        self.webcam_preview = None
         if preview is not None:
             try:
                 preview.close()
@@ -128,7 +134,12 @@ class OverlayControlsMixin:
 
     def on_webcam_preview_closed(self, preview=None):
         try:
-            if preview is None or self.webcam_preview is preview:
+            if preview is not None and self.webcam_preview is not preview:
+                return
+            if preview is not None and preview.has_pending_resources():
+                # Keep the closed owner until the next open attempt.
+                pass
+            else:
                 self.webcam_preview = None
             if hasattr(self, "status_var"):
                 self.status_var.set("Предпросмотр вебкамеры закрыт.")

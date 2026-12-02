@@ -1,6 +1,7 @@
 """Save transaction regressions using synthetic files, never screen/devices."""
 import tempfile
 import json
+import queue
 import threading
 import unittest
 from pathlib import Path
@@ -8,6 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from screen_recorder.app import ScreenRecorderProWin11
+from screen_recorder import gui_dispatch
+from screen_recorder.mixins.recording_control import _RecordingStopDelivery
 from screen_recorder.shared import NO_AUDIO
 from screen_recorder.components.annotation_overlay import AnnotationOverlay
 
@@ -26,6 +29,12 @@ class RecordingPublication(unittest.TestCase):
         app.segments[0].write_bytes(b"original segment")
         app.current_log_path = self.folder / "recording.log"
         app.recording_session_id = "test"
+        app.running = True
+        app._exiting = False
+        app.is_finalizing = True
+        app.is_recording = True
+        app.hotkey_action_queue = queue.Queue()
+        app._recording_stop_delivery = _RecordingStopDelivery(app.recording_session_id)
         app.recording_failure_reason = None
         app.recording_start_requested_perf = None
         app.recording_stop_requested_perf = None
@@ -47,6 +56,11 @@ class RecordingPublication(unittest.TestCase):
         app.merge_segments = lambda: Path(getattr(app, "pending_output_path", None) or app.output_path).write_bytes(b"new video")
         app.validate_media_file = lambda path, **kw: True
 
+    def run_worker(self):
+        self.app._stop_recording_worker(False)
+        gui_dispatch.drain(self.app)
+        self.app._deliver_recording_stop_fallback()
+
     def test_candidate_hidden_until_validation(self):
         app = self.app
         destination = app.output_path
@@ -56,7 +70,7 @@ class RecordingPublication(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertEqual(Path(path).read_bytes(), b"new video")
         app.validate_media_file = validate
-        app._stop_recording_worker(False)
+        self.run_worker()
         self.assertTrue(app.finished[0], app.finished)
         self.assertEqual(destination.read_bytes(), b"new video")
         self.assertEqual(app.last_video_timing_summary["path"], str(destination))
@@ -68,7 +82,7 @@ class RecordingPublication(unittest.TestCase):
         def validate(path, **kw):
             destination.write_bytes(b"other recording")
         app.validate_media_file = validate
-        app._stop_recording_worker(False)
+        self.run_worker()
         self.assertEqual(destination.read_bytes(), b"other recording")
         self.assertTrue(app.finished[0], app.finished)
         self.assertNotEqual(app.output_path, destination)
@@ -79,7 +93,7 @@ class RecordingPublication(unittest.TestCase):
         destination = app.output_path
         destination.write_bytes(b"other recording")
         app.validate_final_timing_summary = lambda summary: (_ for _ in ()).throw(RuntimeError("bad timing"))
-        app._stop_recording_worker(False)
+        self.run_worker()
         self.assertFalse(app.finished[0])
         self.assertEqual(destination.read_bytes(), b"other recording")
         self.assertEqual(app.incomplete_output_path.read_bytes(), b"new video")
@@ -88,7 +102,7 @@ class RecordingPublication(unittest.TestCase):
     def test_report_failure_keeps_successful_video(self):
         app = self.app
         app.write_pending_post_diagnostics_report = lambda context: (_ for _ in ()).throw(OSError("report disk error"))
-        app._stop_recording_worker(False)
+        self.run_worker()
         self.assertTrue(app.finished[0], app.finished)
         self.assertEqual(app.output_path.read_bytes(), b"new video")
         self.assertIsNone(app.incomplete_output_path)
@@ -106,7 +120,7 @@ class RecordingPublication(unittest.TestCase):
     def test_destination_failure_still_stops_capture(self):
         app = self.app
         with patch.object(Path, "mkdir", side_effect=PermissionError("unavailable")):
-            app._stop_recording_worker(False)
+            self.run_worker()
         self.assertTrue(app.stopped)
         self.assertFalse(app.finished[0])
         self.assertTrue(app.segments[0].exists())
@@ -132,15 +146,17 @@ class RecordingPublication(unittest.TestCase):
                 segment = self.folder / "segment_0001.mp4"
                 app.start_new_segment.side_effect = lambda: ScreenRecorderProWin11.launch_checked_ffmpeg_segment(app, segment, "ddagrab")
                 observed = []
-                def stop_during_update():
+                def stop_during_launch(*_args, **_kwargs):
                     if exit_requested:
                         app.cancel_start_requested = True
                     else:
                         app.stop_recording()
                     self.assertFalse(app.is_finalizing)
                     self.assertIsNone(app.process)
-                app.root.update.side_effect = stop_during_update
-                app._stop_recording_worker.side_effect = lambda paused: observed.append((app.process, list(app.segments), app.is_starting))
+                # Inject the action at the actual launch boundary, before the
+                # segment is published. Startup no longer pumps root.update().
+                app.start_ffmpeg_progress_reader.side_effect = stop_during_launch
+                app._stop_recording_worker.side_effect = lambda paused, delivery: observed.append((app.process, list(app.segments), app.is_starting))
                 def immediate_thread(target, args=(), **kw):
                     return SimpleNamespace(start=lambda: target(*args))
                 with patch("screen_recorder.mixins.recording_control.threading.Thread", side_effect=immediate_thread), \
@@ -170,6 +186,7 @@ class RecordingTransitions(unittest.TestCase):
                 app.normalize_saved_audio_choice.return_value = NO_AUDIO
                 app.get_recording_temp_root.return_value = folder
                 app.exit_app = ScreenRecorderProWin11.exit_app.__get__(app)
+                app._finish_exit_ui = ScreenRecorderProWin11._finish_exit_ui.__get__(app)
                 idle = []
                 app.root.after_idle.side_effect = idle.append
 
@@ -257,7 +274,7 @@ class RecordingTransitions(unittest.TestCase):
             process = SimpleNamespace(pid=123, poll=lambda: None)
             app.start_new_segment.side_effect = lambda: setattr(app, "process", process)
             observed = []
-            app._stop_recording_worker.side_effect = lambda paused: observed.append((paused, app.process))
+            app._stop_recording_worker.side_effect = lambda paused, delivery: observed.append((paused, app.process))
 
             def immediate_thread(target, args=(), **kwargs):
                 return SimpleNamespace(start=lambda: target(*args))
@@ -293,6 +310,15 @@ class RecordingTransitions(unittest.TestCase):
         overlay.app.is_recording = True
         overlay.app.is_finalizing = overlay.app.is_pause_transitioning = False
         overlay.app.last_output_path = None
+        # Real deferred-command methods; only the App and scheduler are mocked.
+        panel = object.__new__(AnnotationOverlay)
+        panel.app, panel.root = overlay.app, overlay.root
+        panel._destroyed = False
+        panel.app._exiting = False
+        panel.app.annotation_overlay = panel
+        panel.app.recording_session_id = "fixture"
+        panel._toolbar_record_action = panel._toolbar_record_job = None
+        panel._toggle_recording_pause_from_toolbar = MagicMock()
         for starting, paused in ((True, False), (False, False), (False, True)):
             with self.subTest(starting=starting, paused=paused):
                 overlay.app.is_starting = starting
@@ -301,8 +327,13 @@ class RecordingTransitions(unittest.TestCase):
                 self.assertEqual(overlay.toolbar_pause_button.configure.call_args.kwargs["state"],
                                  "disabled" if starting else "normal")
                 overlay.root.after.reset_mock()
-                AnnotationOverlay.toggle_recording_pause_from_toolbar(overlay)
+                panel.toggle_recording_pause_from_toolbar()
                 self.assertEqual(overlay.root.after.called, not starting)
+                if not starting:
+                    callback = overlay.root.after.call_args.args[1]
+                    panel._toggle_recording_pause_from_toolbar.reset_mock()
+                    callback()
+                    panel._toggle_recording_pause_from_toolbar.assert_called_once()
 
     def test_normal_pause_and_resume_still_work(self):
         app = MagicMock()
@@ -311,11 +342,17 @@ class RecordingTransitions(unittest.TestCase):
         app.segment_started_at = None
         app.finish_pending_auto_stop.return_value = False
         app.root.after.side_effect = lambda delay, callback: callback()
+        app.running = True
+        app._exiting = False
+        app.recording_session_id = "pause-fixture"
+        app.hotkey_action_queue = queue.Queue()
         app._finish_pause_recording = ScreenRecorderProWin11._finish_pause_recording.__get__(app)
         app._pause_recording_worker = ScreenRecorderProWin11._pause_recording_worker.__get__(app)
+        app._deliver_pause_event = ScreenRecorderProWin11._deliver_pause_event.__get__(app)
         with patch("screen_recorder.mixins.recording_control.threading.Thread",
-                   side_effect=lambda target, **kwargs: SimpleNamespace(start=target)):
+                   side_effect=lambda target, args=(), **kwargs: SimpleNamespace(start=lambda: target(*args))):
             ScreenRecorderProWin11.pause_recording(app)
+        gui_dispatch.drain(app)
         app.stop_current_segment.assert_called_once()
         self.assertTrue(app.is_paused)
         ScreenRecorderProWin11.resume_recording(app)

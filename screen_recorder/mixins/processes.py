@@ -1,4 +1,6 @@
 from ..shared import *
+from .. import gui_dispatch
+from ..process_contracts import ProcessRegistry
 
 
 class ProcessMixin:
@@ -729,31 +731,106 @@ class ProcessMixin:
                 continue
         return None
 
+    def _process_registry(self):
+        return ProcessRegistry(self.child_processes_lock, self.child_processes, self._process_meta)
+
+    def _next_process_log_id(self):
+        with self.child_processes_lock:
+            self._process_seq += 1
+            return self._process_seq
+
+    def _spawn_owned_process(self, command, kwargs, metadata=None):
+        """Atomically register the child before shutdown can take its snapshot."""
+        with self.child_processes_lock:
+            if getattr(self, "_process_shutdown_started", False):
+                raise RuntimeError("Process registry is shutting down")
+            process = subprocess.Popen(command, **kwargs)
+            self.child_processes.add(process)
+            if metadata is not None:
+                self._process_meta[id(process)] = metadata
+            return process
+
+    def _run_owned_process(self, command, **kwargs):
+        """subprocess.run-compatible execution through the owned registry."""
+        timeout = kwargs.pop("timeout", None)
+        check = kwargs.pop("check", False)
+        data = kwargs.pop("input", None)
+        capture = kwargs.pop("capture_output", False)
+        if data is not None:
+            if kwargs.get("stdin") is not None:
+                raise ValueError("stdin and input cannot both be supplied")
+            kwargs["stdin"] = subprocess.PIPE
+        if capture:
+            if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
+                raise ValueError("capture_output conflicts with stdout/stderr")
+            kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
+        process = self._spawn_owned_process(command, kwargs)
+        try:
+            stdout, stderr = process.communicate(input=data, timeout=timeout)
+            result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            if check:
+                result.check_returncode()
+            return result
+        except BaseException:
+            # Preserve the primary error even if bounded child cleanup fails.
+            try:
+                self.terminate_process_tree(process, name="managed_run")
+            except Exception as exc:
+                gui_dispatch.report_error(self, "managed_run.terminate", exc)
+            raise
+        finally:
+            try:
+                exited = process.poll() is not None
+            except Exception as exc:
+                gui_dispatch.report_error(self, "managed_run.poll", exc)
+                exited = False
+            if exited:
+                try:
+                    self.unregister_child_process(process)
+                except Exception as exc:
+                    gui_dispatch.report_error(self, "managed_run.unregister", exc)
+                # Independent attempts, even if a previous stream fails to close.
+                for name in ("stdin", "stdout", "stderr"):
+                    try:
+                        stream = getattr(process, name, None)
+                        if stream is not None:
+                            stream.close()
+                    except Exception as exc:
+                        gui_dispatch.report_error(self, f"managed_run.close_{name}", exc)
+
     def register_child_process(self, process):
         if process is None:
             return process
         try:
             with self.child_processes_lock:
                 self.child_processes.add(process)
-        except Exception:
-            pass
+                if not getattr(self, "_process_shutdown_started", False):
+                    return process
+            self.terminate_process_tree(process, name="late_registration")
+        except Exception as exc:
+            gui_dispatch.report_error(self, "register_child_process", exc)
         return process
 
     def unregister_child_process(self, process):
+        """Keep registry ownership until the child is confirmed to have exited."""
         if process is None:
             return
-        meta = None
         try:
-            with self.child_processes_lock:
-                self.child_processes.discard(process)
-                meta = self._process_meta.pop(id(process), None)
-        except Exception:
-            pass
+            returncode = process.poll()
+        except Exception as exc:
+            gui_dispatch.report_error(self, "unregister_child_process.poll", exc)
+            return
+        if returncode is None:
+            return
+        try:
+            meta = self._process_registry().unregister(process)
+        except Exception as exc:
+            gui_dispatch.report_error(self, "unregister_child_process", exc)
+            return
         if meta:
             try:
-                returncode = process.poll()
                 expected_returncodes = meta.get("expected_returncodes", (0,))
-                expected = returncode is None or returncode in expected_returncodes
+                expected = returncode in expected_returncodes
                 self.diagnostic_log("subprocess_popen_finish", {
                     "process_log_id": meta.get("process_log_id"),
                     "pid": getattr(process, "pid", None),
@@ -764,26 +841,35 @@ class ProcessMixin:
                     "command": meta.get("command"),
                     "name": meta.get("name"),
                 }, level="INFO" if expected else "WARN")
-            except Exception:
-                pass
+            except Exception as exc:
+                gui_dispatch.report_error(self, "subprocess_popen_finish_log", exc)
 
     def start_managed_process(self, command, **kwargs):
-        """Запускает subprocess.Popen под контролем приложения.
-
-        Важно: cwd задаётся всегда, а процесс регистрируется для последующего
-        taskkill/kill при выходе. Это главный фикс зависших ffmpeg.exe.
-        """
+        """Spawn and register a child; optional diagnostics cannot prevent handle delivery."""
         expected_returncodes = kwargs.pop("expected_returncodes", (0,))
         try:
             expected_returncodes = tuple(int(code) for code in expected_returncodes)
         except Exception:
             expected_returncodes = (0,)
         kwargs.setdefault("cwd", self.subprocess_cwd())
-        self._process_seq += 1
-        process_log_id = self._process_seq
         started_perf = time.perf_counter()
-        command_text = self.command_to_log_text(command)
-        self.diagnostic_log("subprocess_popen_start", {
+
+        def optional(context, action, default=None):
+            try:
+                return action()
+            except Exception as exc:
+                gui_dispatch.report_error(self, context, exc)
+                return default
+
+        process_log_id = optional("subprocess_popen_log_id", self._next_process_log_id)
+        command_text = optional("subprocess_popen_command_log", lambda: self.command_to_log_text(command),
+                                "<command formatting failed>")
+        process_name = optional("subprocess_popen_name_log",
+                                lambda: Path(str(command[0])).name if isinstance(command, (list, tuple)) and command else str(command)[:80],
+                                "process")
+        is_ffmpeg = optional("subprocess_popen_ffmpeg_log_type",
+                             lambda: self.is_ffmpeg_related_command(command), False)
+        optional("subprocess_popen_start_log", lambda: self.diagnostic_log("subprocess_popen_start", {
             "process_log_id": process_log_id,
             "command": command_text,
             "cwd": kwargs.get("cwd"),
@@ -794,62 +880,71 @@ class ProcessMixin:
             "encoding": kwargs.get("encoding"),
             "expected_returncodes": expected_returncodes,
             "creationflags": kwargs.get("creationflags"),
-        })
-        if self.is_ffmpeg_related_command(command):
-            self.append_ffmpeg_problem_log("Popen start", command=command, extra={
-                "process_log_id": process_log_id,
-                "cwd": kwargs.get("cwd"),
-                "stdin": self.stream_to_log_text(kwargs.get("stdin")),
-                "stdout": self.stream_to_log_text(kwargs.get("stdout")),
-                "stderr": self.stream_to_log_text(kwargs.get("stderr")),
-                "expected_returncodes": expected_returncodes,
-            })
+        }))
+        if is_ffmpeg:
+            optional("subprocess_popen_start_ffmpeg_log", lambda: self.append_ffmpeg_problem_log(
+                "Popen start", command=command, extra={
+                    "process_log_id": process_log_id,
+                    "cwd": kwargs.get("cwd"),
+                    "stdin": self.stream_to_log_text(kwargs.get("stdin")),
+                    "stdout": self.stream_to_log_text(kwargs.get("stdout")),
+                    "stderr": self.stream_to_log_text(kwargs.get("stderr")),
+                    "expected_returncodes": expected_returncodes,
+                }))
         try:
-            process = subprocess.Popen(command, **kwargs)
+            process = self._spawn_owned_process(command, kwargs, {
+                "process_log_id": process_log_id,
+                "started_perf": started_perf,
+                "command": command_text,
+                "expected_returncodes": expected_returncodes,
+                "name": process_name,
+            })
         except Exception as exc:
             error_details = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-            self.diagnostic_log("subprocess_popen_failed", {
+            optional("subprocess_popen_failed_log", lambda: self.diagnostic_log("subprocess_popen_failed", {
                 "process_log_id": process_log_id,
                 "command": command_text,
                 "cwd": kwargs.get("cwd"),
                 "error": error_details,
-            }, level="ERROR")
-            if self.is_ffmpeg_related_command(command):
-                self.append_ffmpeg_problem_log("Popen failed", command=command, stderr=error_details, extra={"process_log_id": process_log_id})
-            self.append_problem_error("subprocess_popen_failed", error_details)
+            }, level="ERROR"))
+            if is_ffmpeg:
+                optional("subprocess_popen_failed_ffmpeg_log", lambda: self.append_ffmpeg_problem_log(
+                    "Popen failed", command=command, stderr=error_details, extra={"process_log_id": process_log_id}))
+            optional("subprocess_popen_failed_problem_log", lambda: self.append_problem_error(
+                "subprocess_popen_failed", error_details))
             raise
-        try:
-            with self.child_processes_lock:
-                self._process_meta[id(process)] = {
-                    "process_log_id": process_log_id,
-                    "started_perf": started_perf,
-                    "command": command_text,
-                    "expected_returncodes": expected_returncodes,
-                    "name": Path(str(command[0])).name if isinstance(command, (list, tuple)) and command else str(command)[:80],
-                }
-        except Exception:
-            pass
-        self.diagnostic_log("subprocess_popen_started", {
+        optional("subprocess_popen_started_log", lambda: self.diagnostic_log("subprocess_popen_started", {
             "process_log_id": process_log_id,
             "pid": getattr(process, "pid", None),
             "elapsed_start_sec": round(time.perf_counter() - started_perf, 3),
-        })
-        self.register_child_process(process)
+        }))
         return process
 
     def run_managed_process(self, command, **kwargs):
+        """Execute through the owned registry; logging cannot alter execution or its outcome."""
         expected_returncodes = kwargs.pop("expected_returncodes", (0,))
         try:
             expected_returncodes = tuple(int(code) for code in expected_returncodes)
         except Exception:
             expected_returncodes = (0,)
         kwargs.setdefault("cwd", self.subprocess_cwd())
-        self._process_seq += 1
-        process_log_id = self._process_seq
         started_perf = time.perf_counter()
-        command_text = self.command_to_log_text(command)
-        expected_device_probe = self.is_expected_ffmpeg_device_probe_command(command)
-        self.diagnostic_log("subprocess_run_start", {
+
+        def optional(context, action, default=None):
+            try:
+                return action()
+            except Exception as exc:
+                gui_dispatch.report_error(self, context, exc)
+                return default
+
+        process_log_id = optional("subprocess_run_log_id", self._next_process_log_id)
+        command_text = optional("subprocess_run_command_log", lambda: self.command_to_log_text(command),
+                                "<command formatting failed>")
+        expected_device_probe = optional("subprocess_run_probe_log",
+                                         lambda: self.is_expected_ffmpeg_device_probe_command(command), False)
+        is_ffmpeg = optional("subprocess_run_ffmpeg_log_type",
+                             lambda: self.is_ffmpeg_related_command(command), False)
+        optional("subprocess_run_start_log", lambda: self.diagnostic_log("subprocess_run_start", {
             "process_log_id": process_log_id,
             "command": command_text,
             "cwd": kwargs.get("cwd"),
@@ -862,26 +957,63 @@ class ProcessMixin:
             "encoding": kwargs.get("encoding"),
             "creationflags": kwargs.get("creationflags"),
             "expected_device_probe": expected_device_probe,
-        })
+        }))
         try:
-            result = subprocess.run(command, **kwargs)
-            expected = result.returncode in expected_returncodes
-            stdout_for_log = getattr(result, "stdout", None)
-            stderr_for_log = getattr(result, "stderr", None)
-            if expected_device_probe:
-                stderr_for_log = self.normalize_expected_ffmpeg_probe_stderr(stderr_for_log)
-            self.diagnostic_log("subprocess_run_finish", {
+            result = self._run_owned_process(command, **kwargs)
+        except subprocess.TimeoutExpired as exc:
+            optional("subprocess_run_timeout_log", lambda: self.diagnostic_log("subprocess_run_timeout", {
                 "process_log_id": process_log_id,
-                "returncode": result.returncode,
-                "expected_returncode": expected,
-                "expected_device_probe": expected_device_probe,
-                "expected_device_probe_note": self.expected_ffmpeg_probe_note(command) if expected_device_probe else None,
+                "elapsed_sec": round(time.perf_counter() - started_perf, 3),
+                "timeout": kwargs.get("timeout"),
+                "command": command_text,
+                "stdout": self._safe_log_value(getattr(exc, "stdout", None), max_text=8000),
+                "stderr": self._safe_log_value(getattr(exc, "stderr", None), max_text=8000),
+            }, level="ERROR"))
+            if is_ffmpeg:
+                optional("subprocess_run_timeout_ffmpeg_log", lambda: self.append_ffmpeg_problem_log(
+                    "subprocess.run timeout", command=command,
+                    stdout=getattr(exc, "stdout", None), stderr=getattr(exc, "stderr", None),
+                    extra={"process_log_id": process_log_id, "timeout": kwargs.get("timeout"),
+                           "elapsed_sec": round(time.perf_counter() - started_perf, 3)}))
+            optional("subprocess_run_timeout_problem_log", lambda: self.append_problem_error(
+                "subprocess_run_timeout", f"command={command_text}\nstdout={getattr(exc, 'stdout', None)}\nstderr={getattr(exc, 'stderr', None)}"))
+            raise
+        except Exception as exc:
+            error_details = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+            optional("subprocess_run_failed_log", lambda: self.diagnostic_log("subprocess_run_failed", {
+                "process_log_id": process_log_id,
                 "elapsed_sec": round(time.perf_counter() - started_perf, 3),
                 "command": command_text,
-                "stdout": "<omitted: expected device probe>" if expected_device_probe and expected else self._safe_log_value(stdout_for_log, max_text=3000),
-                "stderr": "<omitted: expected device probe; device list is in audio_devices_refreshed>" if expected_device_probe and expected else self._safe_log_value(stderr_for_log, max_text=3000),
-            }, level="INFO" if expected else "WARN")
-            if self.is_ffmpeg_related_command(command):
+                "error": error_details,
+            }, level="ERROR"))
+            if is_ffmpeg:
+                optional("subprocess_run_failed_ffmpeg_log", lambda: self.append_ffmpeg_problem_log(
+                    "subprocess.run failed", command=command, stderr=error_details,
+                    extra={"process_log_id": process_log_id}))
+            optional("subprocess_run_failed_problem_log", lambda: self.append_problem_error(
+                "subprocess_run_failed", error_details))
+            raise
+
+        expected = result.returncode in expected_returncodes
+        stdout_for_log = getattr(result, "stdout", None)
+        stderr_for_log = getattr(result, "stderr", None)
+        if expected_device_probe:
+            stderr_for_log = optional("subprocess_run_probe_stderr_log",
+                                      lambda: self.normalize_expected_ffmpeg_probe_stderr(stderr_for_log),
+                                      "<omitted: device probe stderr normalization failed>")
+        optional("subprocess_run_finish_log", lambda: self.diagnostic_log("subprocess_run_finish", {
+            "process_log_id": process_log_id,
+            "returncode": result.returncode,
+            "expected_returncode": expected,
+            "expected_device_probe": expected_device_probe,
+            "expected_device_probe_note": self.expected_ffmpeg_probe_note(command) if expected_device_probe else None,
+            "elapsed_sec": round(time.perf_counter() - started_perf, 3),
+            "command": command_text,
+            "stdout": "<omitted: expected device probe>" if expected_device_probe and expected else self._safe_log_value(stdout_for_log, max_text=3000),
+            "stderr": "<omitted: expected device probe; device list is in audio_devices_refreshed>" if expected_device_probe and expected else self._safe_log_value(stderr_for_log, max_text=3000),
+        }, level="INFO" if expected else "WARN"))
+        if is_ffmpeg:
+            def ffmpeg_finish_log():
                 extra = {
                     "process_log_id": process_log_id,
                     "returncode": result.returncode,
@@ -892,35 +1024,9 @@ class ProcessMixin:
                 if expected_device_probe:
                     extra["note_for_ai"] = self.expected_ffmpeg_probe_note(command)
                 self.append_ffmpeg_problem_log("subprocess.run finish", command=command,
-                    stdout=stdout_for_log, stderr=stderr_for_log, extra=extra)
-            return result
-        except subprocess.TimeoutExpired as exc:
-            self.diagnostic_log("subprocess_run_timeout", {
-                "process_log_id": process_log_id,
-                "elapsed_sec": round(time.perf_counter() - started_perf, 3),
-                "timeout": kwargs.get("timeout"),
-                "command": command_text,
-                "stdout": self._safe_log_value(getattr(exc, "stdout", None), max_text=8000),
-                "stderr": self._safe_log_value(getattr(exc, "stderr", None), max_text=8000),
-            }, level="ERROR")
-            if self.is_ffmpeg_related_command(command):
-                self.append_ffmpeg_problem_log("subprocess.run timeout", command=command,
-                    stdout=getattr(exc, "stdout", None), stderr=getattr(exc, "stderr", None),
-                    extra={"process_log_id": process_log_id, "timeout": kwargs.get("timeout"), "elapsed_sec": round(time.perf_counter() - started_perf, 3)})
-            self.append_problem_error("subprocess_run_timeout", f"command={command_text}\nstdout={getattr(exc, 'stdout', None)}\nstderr={getattr(exc, 'stderr', None)}")
-            raise
-        except Exception as exc:
-            error_details = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-            self.diagnostic_log("subprocess_run_failed", {
-                "process_log_id": process_log_id,
-                "elapsed_sec": round(time.perf_counter() - started_perf, 3),
-                "command": command_text,
-                "error": error_details,
-            }, level="ERROR")
-            if self.is_ffmpeg_related_command(command):
-                self.append_ffmpeg_problem_log("subprocess.run failed", command=command, stderr=error_details, extra={"process_log_id": process_log_id})
-            self.append_problem_error("subprocess_run_failed", error_details)
-            raise
+                                               stdout=stdout_for_log, stderr=stderr_for_log, extra=extra)
+            optional("subprocess_run_finish_ffmpeg_log", ffmpeg_finish_log)
+        return result
 
     def terminate_process_tree(self, process, timeout=2.0, name="process"):
         """Корректно, а затем принудительно завершает процесс и его дерево."""
@@ -952,7 +1058,19 @@ class ProcessMixin:
         except Exception:
             pass
 
-        if os.name == "nt":
+        # A failed wait does not prove that the process is still alive. Avoid
+        # PID-based fallback for an exited or unobservable process.
+        try:
+            fallback_status = process.poll()
+            fallback_observed = True
+        except Exception as exc:
+            gui_dispatch.report_error(self, "terminate_process_tree.pre_fallback_poll", exc)
+            fallback_observed = False
+            fallback_status = None
+        if fallback_observed and fallback_status is not None:
+            self.unregister_child_process(process)
+            return
+        if os.name == "nt" and fallback_observed:
             try:
                 subprocess.run(
                     ["taskkill", "/PID", str(process.pid), "/T", "/F"],
@@ -974,22 +1092,42 @@ class ProcessMixin:
             process.wait(timeout=1.5)
         except Exception:
             pass
-        self.unregister_child_process(process)
+        try:
+            exited = process.poll() is not None
+        except Exception as exc:
+            gui_dispatch.report_error(self, "terminate_process_tree.final_poll", exc)
+            exited = False
+        if exited:
+            self.unregister_child_process(process)
+        else:
+            # Ownership is retained for later cleanup; diagnostics are best effort.
+            try:
+                self.diagnostic_log("child_process_termination_failed", {
+                    "pid": getattr(process, "pid", None), "name": name,
+                }, level="ERROR")
+            except Exception as exc:
+                gui_dispatch.report_error(self, "child_process_termination_failed", exc)
 
     def force_shutdown_child_processes(self):
-        """Финальная зачистка всех дочерних FFmpeg/ffprobe перед выходом."""
-        try:
-            with self.child_processes_lock:
-                processes = list(self.child_processes)
-        except Exception:
-            processes = []
+        """Seal registration, then reap only processes owned by this application."""
+        with self.child_processes_lock:
+            self._process_shutdown_started = True
+            processes = list(self.child_processes)
         for process in processes:
-            self.terminate_process_tree(process, timeout=0.8, name="shutdown_child")
-        try:
-            with self.child_processes_lock:
-                self.child_processes.clear()
-        except Exception:
-            pass
+            try:
+                self.terminate_process_tree(process, timeout=0.8, name="shutdown_child")
+            except Exception as exc:
+                gui_dispatch.report_error(self, "shutdown_child_termination", exc)
+        # Do not silently drop ownership of any process that failed to exit.
+        with self.child_processes_lock:
+            remaining = list(self.child_processes)
+        if remaining:
+            try:
+                self.diagnostic_log("shutdown_children_remaining", {
+                    "pids": [getattr(process, "pid", None) for process in remaining],
+                }, level="ERROR")
+            except Exception as exc:
+                gui_dispatch.report_error(self, "shutdown_children_remaining", exc)
 
     def cleanup_stale_ffmpeg_processes_from_previous_runs(self):
         """Убирает старые ffmpeg.exe, оставленные предыдущими версиями программы."""

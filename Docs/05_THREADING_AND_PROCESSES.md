@@ -12,19 +12,44 @@ Tkinter не является thread-safe.
 - показывать `messagebox`;
 - создавать/закрывать окна.
 
-Фоновый поток должен вернуть результат через:
+Фоновый поток возвращает результат через очередь, которую читает GUI-поток.
+Только GUI-поток планирует следующий callback через:
 
 ```python
 self.root.after(0, callback)
 ```
 
-или через очередь, которую читает GUI-поток.
+Рабочий поток не вызывает `after()` и не обращается к виджетам.
 
 Это правило относится и к диагностике. Фоновые потоки трея, горячей клавиши,
 preflight и FFmpeg не должны читать `problem_logs_*_var`. Для лимита и настроек
 логов они используют обычный словарь `self.settings`, синхронизируемый GUI-потоком.
 Иначе возможна взаимная блокировка: поток держит файловый lock и ждёт Tkinter,
 а GUI одновременно ждёт тот же файловый lock.
+
+## Отзывчивость запуска и настроек
+
+Поиск незавершённых записей и очистка логов выполняются в отдельных однократных
+worker-потоках. Настройки и корни поиска снимаются в GUI до их запуска. Результаты
+приходят через `hotkey_action_queue`; уникальный токен не допускает повторного
+применения результата. Диалоги показываются только в GUI, пока приложение работает
+и не занято запуском/записью/сохранением.
+
+Очистка использует снимок сроков хранения. Повторный запрос не запускает вторую
+очистку. При начале записи или выхода worker прекращает работу между объектами;
+после подсчёта размера ещё раз проверяет состояние и активную папку перед удалением.
+Сами правила распознавания логов, сроков хранения и подтверждения удаления сохранены.
+
+Начальное ожидание фонового preflight ограничено 1.2 секунды и выполняется через
+GUI `after()`, без `sleep` и вложенного `update`. Повторный старт блокируется;
+остановка отменяет ожидание, выход выполняется после снятия `is_starting`.
+Исходный момент клика сохраняется для измерения задержки первого кадра.
+
+Обработчик TScale управляет всем жестом: нажатие, движение и отпускание. Координаты
+значения вычисляет сам Tk; отключённый ползунок не меняется. Стрелки клавиатуры
+сохраняют стандартную обработку. Регрессии: `python verify_interaction_latency.py`
+в изолированной копии по [контракту проверок](../agents/VERIFICATION_EXECUTION.md).
+Тест создаёт только служебные Tk-виджеты без конструктора приложения и захвата устройств.
 
 ## Почему это критично в этом проекте
 
@@ -63,6 +88,12 @@ recording_settings_snapshot
 ```
 
 Фоновые потоки должны использовать эти поля, а не Tkinter-переменные.
+
+## Экспорт и штатное закрытие (v60)
+
+Обрезка сначала читает фактическую длительность и кодек через зарегистрированный FFprobe в worker с тайм-аутом 10 с. GUI опрашивает очередь; только GUI показывает диалоги. Отмена/ошибка не запускают экспорт. При выходе зарегистрированный probe участвует в очистке дочерних процессов.
+
+После штатного завершения записи exit_app останавливает GUI callbacks и передаёт ограниченные join и очистку процессов worker-потоку. GUI опрашивает сигнал завершения и только затем уничтожает root. Аварийный fallback остановки активного сегмента и некоторые UI cleanup операции ещё синхронные; не обещать нулевую задержку без live-теста.
 
 ## Managed subprocess
 
@@ -211,3 +242,47 @@ GUI должен обновлять статус и блокировать ко�
 - pause/resume не запускаются параллельно;
 - после полного выхода нет лишних FFmpeg;
 - traceback фонового потока попадает в логи.
+
+v82: managed Popen returns the owned process independently of optional logging; failure preserves the original spawn error. unregister_child_process retains live or unconfirmed children and metadata. No extra GUI operations, no lock held around poll/logging, no change to atomic shutdown admission. A caller that loses its local reference can still leave an owned child for global shutdown; caller-specific recovery is separate.
+
+v83: managed-run cleanup keeps primary outcome independent of ordinary secondary exceptions, attempts each stream after confirmed exit, and leaves unconfirmed child ownership intact. Shutdown sweeps continue across one failed child or logger. PID fallback requires a fresh live observation; this does not remove PID reuse race. No new GUI waits or physical capture commands.
+
+v84: capability GUI cache misses use existing background preflight. Unknown result (nonzero/exception/unrecognized listing) is not cached; recognized positive/negative result is cached after cooperative stop checks. No change to physical capture/audio paths or atomic shutdown admission.
+
+v85: auto-stop is one-shot per scheduled handle and generation, including transition-pending delivery. Recheck state after status trace. Countdown checks cancellation before creation and between Tk updates and releases the local Toplevel in finally, with best-effort hide on native destroy failure. Synchronous countdown remains; no physical capture change.
+
+v86: screenshot delivery is token/phase gated; pending image ownership protected by lock, shutdown cancels pending publication, GUI polls fallback after queue error. No Tk calls in worker.
+
+v87: dedupe commits only with queue acceptance; no GUI access under callback lock. Capture result reservation can retry on publication failure. Recovery timer cancellation invalidates generation.
+
+v88: single GUI-owned poll token, claim-before-dispatch, manual invalidation, one bounded schedule retry, no worker Tk access.
+
+v89: independent screenshot joins and best-effort shutdown diagnostics; status failure does not force synchronous cleanup; actual thread start failure retains existing fallback and existing native ownership.
+
+v90: cleanup completion Event is unchanged; GUI-only one-shot completion polling and bounded retry, no worker Tk access, no duplicate cleanup launch.
+
+v91: GUI-owned pause retry token and bounded scheduling retry; no new worker or change to recording ownership.
+
+v92: GUI-only finalization guard and one-shot idle callback; no new worker or change to media publication or process ownership.
+
+v93: optional diagnostic failures cannot abort the save transaction or the final GUI delivery attempt. Existing worker Tk scheduling is separate debt; no new Tk calls.
+
+v94: stop worker publishes overlay/finished phase results using a GUI-created token; no direct worker root.after for those phases. The GUI poll alone applies results and checks fallback; bounded FIFO limit and delay unchanged.
+
+v95: GUI stop launch uses per-attempt entry/revocation gate under existing delivery lock; at most two attempts and no synchronous fallback. Entered worker owns handle, revoked target cannot run media operations. Restore only prior snapshot and UI if no worker entered.
+
+v96: pause worker publishes result through PauseResultEvent and GUI-owned _PauseDelivery. Existing GUI poll applies one-shot completion or fallback; worker no longer calls root.after for pause completion. Existing segment closure and duration commit unchanged.
+
+v97: pause launch uses a per-attempt entry/revocation gate under the v96 delivery lock. Two bounded attempts, no synchronous fallback; rollback only before worker entry, then preserve deferred stop intent.
+
+v98: GUI resume claims transition before feedback, preserves start_new_segment ownership, commits flags before deferred stop and rechecks session before feedback. No extra startup attempt.
+
+v99: GUI restart completion isolates failure diagnostics from salvage, checks session and generation around feedback, and commits flags before deferred stop. Existing worker launch and poll transport unchanged.
+
+v100: initial restart poll precedes worker launch; at most two attempts, entry/revocation lock; total pre-entry failure invokes existing salvage.
+
+v101: recurring restart poll callbacks carry one-shot authorization, session/generation/queue and handle identity; schedule retries once.
+
+v102: restart worker retries result publication only (at most three puts), not media close or duration commit; optional logger failure cannot erase primary error.
+
+v103: restart worker publishes an owned one-shot result after bounded queue retry, common GUI pump fallback, no extra media calls or worker Tk.

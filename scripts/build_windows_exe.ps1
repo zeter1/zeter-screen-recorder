@@ -1,5 +1,5 @@
 param(
-    [string]$OutputName = "Screen-Recorder-Pro"
+    [string]$OutputName = "ZeTer-Screen-Recorder"
 )
 
 $ErrorActionPreference = "Stop"
@@ -73,6 +73,7 @@ $pyInstallerArgs = @(
     "-m", "PyInstaller",
     "--noconfirm",
     "--clean",
+    "--noupx",
     "--onefile",
     "--windowed",
     "--name", $OutputName,
@@ -80,8 +81,8 @@ $pyInstallerArgs = @(
     "--add-binary", "$ffprobePath;.",
     "--add-data", "$projectRoot\screen_recorder;embedded_source\screen_recorder",
     "--add-data", "$projectRoot\main.py;embedded_source",
-    "--add-data", "$projectRoot\Screen Recorder Pro.py;embedded_source",
-    "Screen Recorder Pro.py"
+    "--add-data", "$projectRoot\ZeTer Screen Recorder.py;embedded_source",
+    "ZeTer Screen Recorder.py"
 )
 
 Write-Host ("Build command: python " + ($pyInstallerArgs -join " "))

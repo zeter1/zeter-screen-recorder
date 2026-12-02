@@ -79,6 +79,12 @@ def run_packaging_smoke() -> int:
 def main() -> int:
     if "--packaging-smoke" in sys.argv:
         return run_packaging_smoke()
+    if "--packaging-desktop-smoke" in sys.argv:
+        from screen_recorder.packaging_gui_smoke import run_packaging_gui_smoke
+        return run_packaging_gui_smoke(desktop=True)
+    if "--packaging-gui-smoke" in sys.argv:
+        from screen_recorder.packaging_gui_smoke import run_packaging_gui_smoke
+        return run_packaging_gui_smoke()
 
     single_instance_guard = SingleInstanceGuard()
     if not single_instance_guard.acquire():
@@ -87,8 +93,7 @@ def main() -> int:
     atexit.register(single_instance_guard.release)
 
     root = tk.Tk()
-    # Главное окно не появляется при запуске: управление идёт из трея
-    # и через плавающую панель.
+    # Показываем окно после подготовки интерфейса и определения режима запуска.
     root.withdraw()
     app = ScreenRecorderProWin11(root)
     try:

@@ -1,4 +1,5 @@
 from ..shared import *
+from .. import gui_dispatch
 
 
 class FfmpegSupportMixin:
@@ -7,8 +8,10 @@ class FfmpegSupportMixin:
         return video_bitrate_to_bufsize(video_bitrate)
 
     def make_output_path_at_save_time(self):
-        folder = Path(self.output_folder.get().strip() or os.getcwd())
-        ext = self.format_var.get().lower().strip() or "mkv"
+        folder = resolve_recording_output_folder(self.output_folder.get())
+        # Незнакомый контейнер из settings.json не должен ронять финализацию:
+        # расширение приводится к VIDEO_FORMATS с fallback на MKV.
+        ext = normalize_output_format(self.format_var.get(), "mkv")
         stamp = datetime.now().strftime("%Y-%m-%d %H-%M-%S")
         base = f"Запись экрана {stamp}"
         # No destination I/O before the capture process has been stopped.
@@ -43,7 +46,7 @@ class FfmpegSupportMixin:
                 source.unlink()
             source.parent.rmdir()
         except OSError as exc:
-            self.log_exception("publish_recording_output.cleanup", exc)
+            gui_dispatch.report_error(self, "publish_recording_output.cleanup", exc)
         return target
 
     def quarantine_incomplete_output(self):
@@ -52,8 +55,28 @@ class FfmpegSupportMixin:
         if not path or not path.exists():
             return None
         self.incomplete_output_path = path
-        self.diagnostic_log("incomplete_output_quarantined", {"source": path, "target": path}, level="WARN")
+        try:
+            self.diagnostic_log("incomplete_output_quarantined", {"source": path, "target": path}, level="WARN")
+        except Exception as exc:
+            gui_dispatch.report_error(self, "quarantine_incomplete_output.log", exc)
         return path
+
+    def _ensure_preflight_worker(self):
+        """Start the one GUI-owned preflight worker; failed starts remain retryable."""
+        if (getattr(self, "_exiting", False) or not getattr(self, "running", True)
+                or getattr(self, "_process_shutdown_started", False)):
+            return False
+        thread = getattr(self, "_preflight_thread", None)
+        if thread is not None and thread.is_alive():
+            return True
+        try:
+            self._preflight_thread = threading.Thread(target=self.preflight_worker, daemon=True)
+            self._preflight_thread.start()
+            return True
+        except Exception as exc:
+            self._preflight_thread = None
+            gui_dispatch.report_error(self, "preflight_thread_start", exc)
+            return False
 
     def check_ffmpeg(self):
         # Раньше при каждом старте записи выполнялся ffmpeg -version. Даже если
@@ -69,19 +92,34 @@ class FfmpegSupportMixin:
             )
             return False
         if self.is_gui_thread():
+            # Дешёвая проверка, что исполняемый файл FFmpeg вообще существует,
+            # чтобы пользователь не проходил отсчёт 3-2-1 ради мгновенной ошибки
+            # Popen. Тяжёлый «ffmpeg -version» в GUI-потоке по-прежнему не
+            # запускаем: его выполняет фоновый preflight.
+            try:
+                candidate = Path(str(self.ffmpeg_path))
+                if not candidate.is_file() and shutil.which(str(self.ffmpeg_path)) is None:
+                    self._ffmpeg_ok_cache = False
+                    messagebox.showerror(
+                        "FFmpeg не найден",
+                        "Файл FFmpeg не найден рядом с программой и в PATH.\n\n"
+                        "Установи FFmpeg и добавь ffmpeg.exe в PATH или положи "
+                        "ffmpeg.exe рядом с программой. Без FFmpeg запись экрана "
+                        "работать не будет."
+                    )
+                    return False
+            except Exception:
+                pass
             # Не блокируем окно проверкой ffmpeg -version. Если preflight ещё не
             # успел заполнить кэш, пробуем стартовать; реальная ошибка запуска
             # будет поймана при Popen/проверке сегмента. Важно: здесь НЕ запускаем
             # DXcam-буфер, чтобы не создавать новую DXcam-гонку во время старта.
-            try:
-                if self._preflight_thread is None or not self._preflight_thread.is_alive():
-                    self._preflight_thread = threading.Thread(target=self.preflight_worker, daemon=True)
-                    self._preflight_thread.start()
-            except Exception:
-                pass
+            self._ensure_preflight_worker()
             return True
         try:
-            self.run_managed_process([self.ffmpeg_path, "-version"], capture_output=True, text=True, timeout=5, creationflags=self.creation_flags())
+            result = self.run_managed_process([self.ffmpeg_path, "-version"], capture_output=True, text=True, timeout=5, creationflags=self.creation_flags())
+            if result.returncode != 0:
+                raise RuntimeError(f"FFmpeg -version returned {result.returncode}")
             self._ffmpeg_ok_cache = True
             return True
         except Exception:
@@ -93,22 +131,18 @@ class FfmpegSupportMixin:
             )
             return False
 
-    def ffmpeg_supports_encoder(self, encoder_name):
-        """Проверяем, доступен ли кодировщик FFmpeg, например h264_nvenc."""
-        key = str(encoder_name).lower()
-        if key in self._encoder_support_cache:
-            return self._encoder_support_cache[key]
+    def _probe_ffmpeg_capability(self, cache, key, args, parse):
+        """Cache only a recognized successful listing; unknown is retryable."""
+        if self._preflight_should_stop():
+            return False
+        if key in cache:
+            return bool(cache[key])
         if self.is_gui_thread():
-            try:
-                if self._preflight_thread is None or not self._preflight_thread.is_alive():
-                    self._preflight_thread = threading.Thread(target=self.preflight_worker, daemon=True)
-                    self._preflight_thread.start()
-            except Exception:
-                pass
+            self._ensure_preflight_worker()
             return False
         try:
             result = self.run_managed_process(
-                [self.ffmpeg_path, "-hide_banner", "-encoders"],
+                [self.ffmpeg_path, "-hide_banner", *args],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -116,21 +150,32 @@ class FfmpegSupportMixin:
                 timeout=8,
                 creationflags=self.creation_flags(),
             )
-            encoders_text = (result.stdout or "") + "\n" + (result.stderr or "")
-            ok = key in encoders_text.lower()
-        except Exception:
-            ok = False
-        self._encoder_support_cache[key] = ok
-        return ok
+            if self._preflight_should_stop():
+                return False
+            if result.returncode != 0:
+                raise RuntimeError(f"Capability probe {args!r} returned {result.returncode}")
+            output = (result.stdout or "") + "\n" + (result.stderr or "")
+            supported = parse(output)
+            if supported is None:
+                raise ValueError(f"Unrecognized capability listing for {args!r}")
+            if self._preflight_should_stop():
+                return False
+            cache[key] = supported
+            return supported
+        except Exception as exc:
+            gui_dispatch.report_error(self, "ffmpeg_capability_probe", exc)
+            return False
+
+    def ffmpeg_supports_encoder(self, encoder_name):
+        """Recognize exact encoder names in FFmpeg's structured listing."""
+        key = str(encoder_name).lower()
+        def parse(output):
+            names = re.findall(r"(?m)^[ \t]*[VAS][F.][S.][X.][B.][D.][ \t]+([\w.-]+)(?=[ \t\r\n]|$)", output)
+            return key in {name.lower() for name in names} if names else None
+        return self._probe_ffmpeg_capability(self._encoder_support_cache, key, ["-encoders"], parse)
 
     def ffmpeg_supports_encoder_option(self, encoder_name, option_name):
-        """Проверяет конкретную CLI-опцию энкодера через ffmpeg -h encoder=NAME.
-
-        NVENC может присутствовать в -encoders, но конкретная сборка FFmpeg
-        способна отличаться набором/именами AVOptions. Не блокируем GUI: фоновый
-        preflight заполняет кэш, а при неизвестном результате необязательная
-        опция просто не добавляется в команду записи.
-        """
+        """Recognize exact typed AVOptions for the requested encoder."""
         encoder_key = str(encoder_name or "").strip().lower()
         option_key = str(option_name or "").strip().lower().lstrip("-")
         cache = getattr(self, "_encoder_option_support_cache", None)
@@ -138,95 +183,36 @@ class FfmpegSupportMixin:
             cache = {}
             self._encoder_option_support_cache = cache
         key = (encoder_key, option_key)
-        if key in cache:
-            return bool(cache[key])
         if not encoder_key or not option_key:
-            cache[key] = False
             return False
-        if self.is_gui_thread():
-            try:
-                if self._preflight_thread is None or not self._preflight_thread.is_alive():
-                    self._preflight_thread = threading.Thread(target=self.preflight_worker, daemon=True)
-                    self._preflight_thread.start()
-            except Exception:
-                pass
-            return False
-        try:
-            result = self.run_managed_process(
-                [self.ffmpeg_path, "-hide_banner", "-h", f"encoder={encoder_key}"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="ignore",
-                timeout=8,
-                creationflags=self.creation_flags(),
-            )
-            help_text = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
-            ok = bool(re.search(r"(?m)^\s*-" + re.escape(option_key) + r"(?=\s|$)", help_text))
-        except Exception:
-            ok = False
-        cache[key] = ok
-        return ok
+
+        def parse(output):
+            headers = re.findall(r"(?im)^[ \t]*Encoder[ \t]+([\w.-]+)[ \t]+\[", output)
+            if headers and any(name.lower() != encoder_key for name in headers):
+                return None
+            # A typed AVOption is distinct from generic usage and enum choices.
+            names = re.findall(r"(?m)^[ \t]*-([\w.-]+)[ \t]+<[^>\r\n]+>[ \t]+[A-Z.]{4,}(?=[ \t\r\n]|$)", output)
+            return option_key in {name.lower() for name in names} if names else None
+
+        return self._probe_ffmpeg_capability(cache, key, ["-h", f"encoder={encoder_key}"], parse)
 
     def ffmpeg_supports_filter(self, filter_name):
-        """Проверяем фильтр FFmpeg. Для плавного захвата нужен ddagrab."""
+        """Recognize exact filter names, not names in descriptions."""
         key = str(filter_name).lower()
-        if key in self._filter_support_cache:
-            return self._filter_support_cache[key]
-        if self.is_gui_thread():
-            try:
-                if self._preflight_thread is None or not self._preflight_thread.is_alive():
-                    self._preflight_thread = threading.Thread(target=self.preflight_worker, daemon=True)
-                    self._preflight_thread.start()
-            except Exception:
-                pass
-            return False
-        try:
-            result = self.run_managed_process(
-                [self.ffmpeg_path, "-hide_banner", "-filters"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="ignore",
-                timeout=8,
-                creationflags=self.creation_flags(),
-            )
-            filters_text = (result.stdout or "") + "\n" + (result.stderr or "")
-            ok = key in filters_text.lower()
-        except Exception:
-            ok = False
-        self._filter_support_cache[key] = ok
-        return ok
+        def parse(output):
+            names = re.findall(r"(?m)^[ \t]*[T.][S.][C.]?[ \t]+([\w.-]+)[ \t]+[AVN|]+->[AVN|]+(?=[ \t\r\n]|$)", output)
+            return key in {name.lower() for name in names} if names else None
+        return self._probe_ffmpeg_capability(self._filter_support_cache, key, ["-filters"], parse)
 
     def ffmpeg_supports_input_format(self, format_name):
-        """Проверяем input device FFmpeg, например wasapi для системного звука."""
+        """Require a demuxing device flag; mux-only devices are not inputs."""
         key = str(format_name).lower()
-        if key in self._input_format_support_cache:
-            return self._input_format_support_cache[key]
-        if self.is_gui_thread():
-            try:
-                if self._preflight_thread is None or not self._preflight_thread.is_alive():
-                    self._preflight_thread = threading.Thread(target=self.preflight_worker, daemon=True)
-                    self._preflight_thread.start()
-            except Exception:
-                pass
-            return False
-        try:
-            result = self.run_managed_process(
-                [self.ffmpeg_path, "-hide_banner", "-devices"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="ignore",
-                timeout=8,
-                creationflags=self.creation_flags(),
-            )
-            devices_text = ((result.stdout or "") + "\n" + (result.stderr or "")).lower()
-            ok = bool(re.search(r"(^|\n)\s*d\s+" + re.escape(key) + r"\b", devices_text)) or (key in devices_text)
-        except Exception:
-            ok = False
-        self._input_format_support_cache[key] = ok
-        return ok
+        def parse(output):
+            entries = re.findall(r"(?m)^[ \t]*(D[.E]?|\.?E)[ \t]+([\w.-]+(?:,[\w.-]+)*)(?=[ \t\r\n]|$)", output)
+            if not entries:
+                return None
+            return any(flags.startswith("D") and key in names.lower().split(",") for flags, names in entries)
+        return self._probe_ffmpeg_capability(self._input_format_support_cache, key, ["-devices"], parse)
 
     def supports_wasapi_loopback(self):
         return bool(os.name == "nt" and self.ffmpeg_supports_input_format("wasapi"))
@@ -261,16 +247,34 @@ class FfmpegSupportMixin:
         return "HEVC" in choice or "H.265" in choice or "x265" in choice
 
     def should_use_nvenc(self):
-        """Возвращает True только если NVENC реально доступен."""
+        """Возвращает True только если NVENC реально доступен.
+
+        Важно: при пустом кэше проверка в GUI-потоке невозможна, и раньше
+        программа молча выбирала x264/x265. Теперь такое переключение
+        обязательно фиксируется в логе, чтобы пользователь не думал, что
+        запись шла через NVENC.
+        """
         choice = self.encoder_var.get()
         if choice in ("CPU x264", "CPU x265 (HEVC)"):
             return False
         if self.should_use_hevc():
+            if "hevc_nvenc" not in self._encoder_support_cache:
+                self.log_message(
+                    "hevc_nvenc ещё не проверен preflight; эта запись пойдёт через libx265. "
+                    "Следующий старт после прогрева кэша снова попробует NVENC."
+                )
+                return False
             ok = self.ffmpeg_supports_encoder("hevc_nvenc")
             if not ok:
                 self.log_message("hevc_nvenc unavailable; using libx265.")
             return ok
         if choice in ("Авто — NVIDIA NVENC", "NVIDIA NVENC"):
+            if "h264_nvenc" not in self._encoder_support_cache:
+                self.log_message(
+                    "h264_nvenc ещё не проверен preflight; эта запись пойдёт через libx264. "
+                    "Следующий старт после прогрева кэша снова попробует NVENC."
+                )
+                return False
             ok = self.ffmpeg_supports_encoder("h264_nvenc")
             if not ok:
                 self.log_message("h264_nvenc unavailable; using libx264.")
@@ -329,7 +333,7 @@ class FfmpegSupportMixin:
         из-за OneDrive/Google Drive/Dropbox/Яндекс.Диска во время записи.
         """
         try:
-            folder = Path(self.output_folder.get().strip() or os.getcwd()).expanduser()
+            folder = resolve_recording_output_folder(self.output_folder.get())
             folder.mkdir(parents=True, exist_ok=True)
             folder_text = str(folder).lower()
             cloud_markers = (

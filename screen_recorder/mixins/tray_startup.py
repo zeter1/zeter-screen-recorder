@@ -106,149 +106,143 @@ class TrayStartupMixin:
     def tray_available(self):
         return bool(TRAY_AVAILABLE and PIL_AVAILABLE)
 
-    def run_tray_icon_safely(self):
-        """Запускает pystray и сохраняет ошибку, если иконка не создалась."""
-        try:
-            def setup(icon):
-                try:
-                    icon.visible = True
-                except Exception:
-                    pass
-                self.tray_ready_event.set()
-                self.diagnostic_log("tray_icon_ready", {
-                    "started_from_windows_startup": self.started_from_windows_startup,
-                })
-                try:
-                    icon.notify("Screen Recorder Pro работает в трее", "Управление записью — через плавающую панель. ПКМ по иконке → Закрыть программу")
-                except Exception:
-                    pass
+    @staticmethod
+    def tray_registered_in_windows(icon):
+        if os.name != "nt":
+            return bool(icon.visible)
+        hwnd = getattr(icon, "_hwnd", None)
+        if not hwnd:
+            return False
 
-            self.tray_icon.run(setup=setup)
+        class IconIdentifier(ctypes.Structure):
+            _fields_ = [
+                ("size", wintypes.DWORD), ("hwnd", wintypes.HWND),
+                ("icon_id", wintypes.UINT), ("guid", wintypes.DWORD * 4),
+            ]
+
+        get_rect = ctypes.windll.shell32.Shell_NotifyIconGetRect
+        get_rect.argtypes = [ctypes.POINTER(IconIdentifier), ctypes.POINTER(wintypes.RECT)]
+        get_rect.restype = ctypes.c_long
+        rectangle = wintypes.RECT()
+        # pystray 0.19.5 sends the ID as hID, so uID stays zero. Accept the
+        # truncated object ID too, in case the backend sets uID directly.
+        for icon_id in (0, ctypes.c_uint(id(icon)).value):
+            identifier = IconIdentifier(ctypes.sizeof(IconIdentifier), hwnd, icon_id)
+            if get_rect(ctypes.byref(identifier), ctypes.byref(rectangle)) == 0:
+                return True
+        return False
+
+    def run_tray_icon_safely(self, icon):
+        setup_cancelled = threading.Event()
+
+        def setup(ready_icon):
+            try:
+                if setup_cancelled.is_set():
+                    return
+                if self._exiting or self.tray_icon is not icon:
+                    ready_icon.stop()
+                    return
+                ready_icon.visible = True
+                if not self.tray_registered_in_windows(ready_icon):
+                    raise RuntimeError("Windows did not register the tray icon")
+            except Exception as exc:
+                self.enqueue_hotkey_action(("tray_ready", icon, False))
+                self.log_exception("tray_icon_setup", exc)
+                ready_icon.stop()
+                return
+            self.enqueue_hotkey_action(("tray_ready", icon, True))
+            self.diagnostic_log("tray_icon_ready", {
+                "started_from_windows_startup": self.started_from_windows_startup,
+            })
+
+        try:
+            icon.run(setup=setup)
         except Exception as exc:
-            self.tray_error = exc
-            self.tray_icon = None
-            self.tray_ready_event.set()
+            # pystray 0.19 starts a setup thread before creating the HWND.
+            # If creating the HWND fails, _mark_ready never wakes that thread.
+            setup_cancelled.set()
+            setup_queue = getattr(icon, "_Icon__queue", None)
+            if setup_queue is not None:
+                setup_queue.put(False)
             self.log_exception("run_tray_icon_safely", exc)
+        finally:
+            self.enqueue_hotkey_action(("tray_ready", icon, False))
 
     def ensure_tray_icon(self):
-        """Гарантирует создание иконки в трее перед скрытием окна."""
+        """Starts the tray asynchronously. None means Windows has yet to confirm."""
         if self.tray_icon is not None:
-            thread = getattr(self, "tray_thread", None)
-            if self.tray_error is None and thread is not None and thread.is_alive():
-                return True
-            self.tray_icon = None
+            return True if self.tray_confirmed else None
 
         if not self.tray_available():
-            missing = []
-            if not TRAY_AVAILABLE:
-                missing.append("pystray")
-            if not PIL_AVAILABLE:
-                missing.append("pillow")
-            msg = "Для настоящего трея нужно установить: " + " ".join(missing or ["pystray", "pillow"])
-            self.status_var.set(msg)
             if not self.tray_unavailable_warned:
                 self.tray_unavailable_warned = True
-                try:
-                    messagebox.showwarning(
-                        "Трей недоступен",
-                        msg + "\n\nВыполни в командной строке:\n"
-                              "pip install pystray pillow\n\n"
-                              "Пока зависимости не установлены, крестик не сможет убрать программу именно в трей."
-                    )
-                except Exception:
-                    pass
-            self.diagnostic_log("tray_icon_dependencies_missing", {
-                "missing": missing,
-                "started_from_windows_startup": self.started_from_windows_startup,
-            }, level="ERROR")
+                self.diagnostic_log("tray_icon_dependencies_missing", level="WARN")
             return False
-
-        self.tray_error = None
-        self.tray_ready_event.clear()
 
         menu = pystray.Menu(
-            pystray.MenuItem("Показать плавающую панель", lambda _icon, _item: self.root.after(0, self.show_from_tray), default=True),
-            pystray.MenuItem("Настройки", lambda _icon, _item: self.root.after(0, self.open_settings_window)),
-            pystray.MenuItem("Начать запись", lambda _icon, _item: self.root.after(0, self.start_recording)),
-            pystray.MenuItem("Остановить запись", lambda _icon, _item: self.root.after(0, self.stop_recording)),
-            pystray.MenuItem("Закрыть программу", lambda _icon, _item: self.root.after(0, self.exit_app)),
+            pystray.MenuItem("Открыть окно записи", lambda _icon, _item: self.enqueue_hotkey_action("show_recorder"), default=True),
+            pystray.MenuItem("Последняя запись", lambda _icon, _item: self.enqueue_hotkey_action("show_latest_recording")),
+            pystray.MenuItem("Показать плавающую панель", lambda _icon, _item: self.enqueue_hotkey_action("show_panel")),
+            pystray.MenuItem("Настройки", lambda _icon, _item: self.enqueue_hotkey_action("open_settings")),
+            pystray.MenuItem("Начать запись", lambda _icon, _item: self.enqueue_hotkey_action("tray_start")),
+            pystray.MenuItem("Остановить запись", lambda _icon, _item: self.enqueue_hotkey_action("tray_stop")),
+            pystray.MenuItem("Закрыть программу", lambda _icon, _item: self.enqueue_hotkey_action("exit_app")),
         )
-        self.tray_icon = pystray.Icon(APP_NAME, self.create_tray_image(), "Screen Recorder Pro", menu)
-        self.tray_thread = threading.Thread(target=self.run_tray_icon_safely, daemon=True)
+        icon = pystray.Icon(APP_NAME, self.create_tray_image(), APP_TITLE, menu)
+        self.tray_icon = icon
+        self.tray_confirmed = False
+        self.tray_setup_job = self.root.after(1200, self.on_tray_setup_timeout, icon)
+        self.tray_thread = threading.Thread(target=self.run_tray_icon_safely, args=(icon,), daemon=True)
         self.tray_thread.start()
+        return None
 
-        # Даём pystray короткий момент реально зарегистрировать иконку в Windows,
-        # а уже потом скрываем окно. Раньше окно могло исчезать, а иконка ещё не
-        # успевала появиться или ошибка терялась в фоновом потоке.
-        started = time.time()
-        while time.time() - started < 1.2:
-            if self.tray_ready_event.is_set():
-                break
-            try:
-                self.root.update_idletasks()
-            except Exception:
-                pass
-            time.sleep(0.03)
-
-        if not self.tray_ready_event.is_set():
-            timeout_error = RuntimeError("Windows не подтвердила создание иконки в трее за 1.2 секунды")
-            self.tray_error = timeout_error
-            icon = self.tray_icon
+    def on_tray_setup_timeout(self, icon):
+        self.tray_setup_job = None
+        if self.tray_icon is icon and not self.tray_confirmed:
             self.tray_icon = None
-            try:
-                if icon is not None:
-                    icon.stop()
-            except Exception:
-                pass
-            self.log_exception("ensure_tray_icon.timeout", timeout_error)
-            self.status_var.set(str(timeout_error))
-            return False
+            self.diagnostic_log("tray_setup_timed_out", level="WARN")
+            self.apply_tray_visibility(False)
+            threading.Thread(target=icon.stop, name="recorder-stop-tray", daemon=True).start()
 
-        if self.tray_error is not None:
-            error_text = str(self.tray_error)
+    def finish_tray_setup(self, icon, ready):
+        if self._exiting or self.tray_icon is not icon:
+            return
+        if self.tray_setup_job:
+            self.root.after_cancel(self.tray_setup_job)
+            self.tray_setup_job = None
+        self.tray_confirmed = ready
+        if not ready:
             self.tray_icon = None
-            self.status_var.set(f"Не удалось создать иконку в трее: {error_text}")
-            try:
-                messagebox.showerror(
-                    "Ошибка трея",
-                    "Не удалось создать иконку в системном трее.\n\n"
-                    f"Ошибка: {error_text}\n\n"
-                    "Проверь установку:\n"
-                    "pip install pystray pillow"
-                )
-            except Exception:
-                pass
-            return False
+        self.apply_tray_visibility(ready)
 
-        return True
+    def apply_tray_visibility(self, ready):
+        minimize = self.minimize_when_tray_ready
+        self.minimize_when_tray_ready = False
+        if ready and minimize:
+            self.root.withdraw()
+            self.show_annotation_overlay(open_toolbar=False)
+            self.status_var.set("Программа работает в трее.")
+        elif not ready:
+            self.status_var.set("Не удалось открыть значок в трее.")
+            if self.started_from_windows_startup and self.root.state() == "withdrawn":
+                self.show_recorder_window()
+            elif minimize:
+                self.root.iconify()
+            elif (self.root.state() == "withdrawn" and not self.is_recording
+                  and not self.is_starting and not self.is_finalizing):
+                self.show_recorder_window()
 
     def minimize_to_tray(self):
-        """Сворачивает программу в системный трей, не закрывая запись и фоновые службы."""
-        ok = self.ensure_tray_icon()
-        if not ok:
-            # Не закрываем программу. Оставляем обычным свёрнутым окном, чтобы
-            # пользователь не подумал, что она исчезла без иконки.
-            try:
-                self.root.iconify()
-            except Exception:
-                pass
-            return False
-
-        self.root.withdraw()
-        try:
-            self.show_annotation_overlay(open_toolbar=True)
-        except Exception:
-            pass
-        self.status_var.set("Программа работает в трее. Управление записью — через плавающую панель.")
-        return True
+        """Keeps the window available until the tray is ready."""
+        self.stop_inline_audio_check()
+        self.minimize_when_tray_ready = True
+        ready = self.ensure_tray_icon()
+        if ready is not None:
+            self.apply_tray_visibility(ready)
+        return ready is not False
 
     def show_from_tray(self):
-        # В новой версии пункт «Показать» не раскрывает большое окно.
-        # Он возвращает только плавающую панель записи.
-        try:
-            self.root.withdraw()
-        except Exception:
-            pass
+        # Это действие показывает панель, сохраняя состояние главного окна.
         try:
             self.show_annotation_overlay(open_toolbar=True)
         except Exception as exc:

@@ -1,5 +1,5 @@
 name: Сообщить об ошибке
-description: Сообщение о воспроизводимой проблеме Screen Recorder Pro
+description: Сообщение о воспроизводимой проблеме ZeTer Screen Recorder
 title: "[Bug] "
 body:
   - type: markdown

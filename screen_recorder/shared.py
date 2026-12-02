@@ -27,6 +27,7 @@ except Exception:
     PSUTIL_AVAILABLE = False
 from datetime import datetime
 from pathlib import Path
+from .source_inventory import iter_runtime_sources
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -68,13 +69,6 @@ try:
 except Exception:
     TRAY_AVAILABLE = False
 
-try:
-    import dxcam
-    DXCAM_AVAILABLE = True
-except Exception:
-    dxcam = None
-    DXCAM_AVAILABLE = False
-
 # DXcam was the source of intermittent hard freezes on this project: the
 # library keeps an internal singleton camera and can block inside create(),
 # start(), get_latest_frame(), stop() or release(). Those calls were enough to
@@ -82,9 +76,19 @@ except Exception:
 # from the floating panel. For the stable build we do not use DXcam at all; the
 # recommended path is FFmpeg Desktop Duplication (ddagrab) with gdigrab fallback.
 DXCAM_CAPTURE_ENABLED = False
+DXCAM_AVAILABLE = False
+dxcam = None
+if DXCAM_CAPTURE_ENABLED:
+    try:
+        import dxcam
+        DXCAM_AVAILABLE = True
+    except Exception:
+        dxcam = None
 
+APP_TITLE = "ZeTer Screen Recorder"
+# Стабильный идентификатор настроек, автозапуска и блокировки второй копии.
 APP_NAME = "ScreenRecorderProWin11"
-APP_BUILD = "2026-09-23-nvenc-startup-hardening-v35"
+APP_BUILD = "2026-12-02-about-branding-v104"
 DIAGNOSTIC_SCHEMA = "screen_recorder_diagnostics_v22"
 PROBLEM_LOGS_FOLDER_NAME = "Логи проблем"
 NO_AUDIO = "Не записывать"
@@ -96,6 +100,23 @@ SYSTEM_AUDIO_WASAPI = "Звук компьютера (WASAPI loopback — авт
 WASAPI_RENDER_PREFIX = "WASAPI loopback: "
 WEBCAM_AUTO = "Авто (первая найденная)"
 VIDEO_FORMATS = ["mp4", "mkv", "avi", "mov"]
+
+
+def normalize_output_format(value, default="mkv"):
+    """Возвращает поддерживаемое расширение итогового файла.
+
+    В settings.json может попасть незнакомый контейнер (webm, gif и т.п.).
+    Сегменты пишутся во временный MKV/MP4, поэтому сборка в несовместимый
+    контейнер упала бы на финализации. Здесь расширение приводится к списку
+    VIDEO_FORMATS с безопасным fallback на MKV.
+    """
+    try:
+        ext = str(value or "").strip().lower().lstrip(".")
+    except Exception:
+        ext = default
+    if ext not in VIDEO_FORMATS:
+        return default
+    return ext
 RECORDING_CURSOR_SIZE_PERCENT_OPTIONS = (50, 75, 100, 125, 150, 175, 200, 250, 300)
 
 # Собственные инструменты скриншота. Значения хранятся в settings.json, поэтому
@@ -149,6 +170,90 @@ ENCODER_METHODS = [
 DEFAULT_CAPTURE_METHOD = CAPTURE_METHODS[0]
 DEFAULT_ENCODER_METHOD = ENCODER_METHODS[0]
 
+# Горячая клавиша «Пауза» и выбор для настроек. Клавиша записи по умолчанию —
+# ctrl+shift+r, скриншот — f10, поэтому пауза берёт нейтральное сочетание,
+# которое редко используется другими программами.
+PAUSE_HOTKEY_DEFAULT = "ctrl+alt+p"
+PAUSE_HOTKEY_CHOICES = ["ctrl+alt+p", "f6", "f7", "ctrl+shift+p", "ctrl+alt+space"]
+
+# Профили на вкладках «Обзор» и «Видео» задают FPS, битрейт и кодер.
+# При выборе профиля отключается старая автоподстройка FPS: иначе выбранная
+# частота может измениться при старте. В файл сохраняются значения полей.
+QUALITY_PRESETS = {
+    "economy": {
+        "title": "Экономный",
+        "fps": "30",
+        "bitrate": "8",
+        "encoder": ENCODER_METHODS[2],
+        "summary": "30 FPS · 8 Мбит/с · CPU x264",
+        "use_when": "Небольшой файл",
+        "hint": "Небольшие ролики для отправки.",
+    },
+    "text": {
+        "title": "Текст и уроки",
+        "fps": "30",
+        "bitrate": "12",
+        "encoder": ENCODER_METHODS[0],
+        "summary": "30 FPS · 12 Мбит/с · NVENC",
+        "use_when": "Текст и презентации",
+        "hint": "Для мелкого текста, уроков и небольшого движения на экране.",
+    },
+    "standard": {
+        "title": "Стандартный",
+        "fps": "60",
+        "bitrate": "16",
+        "encoder": ENCODER_METHODS[0],
+        "summary": "60 FPS · 16 Мбит/с · NVENC",
+        "use_when": "Большинство записей",
+        "hint": "Обычная запись с балансом качества и размера.",
+    },
+    "motion": {
+        "title": "Плавный",
+        "fps": "90",
+        "bitrate": "24",
+        "encoder": ENCODER_METHODS[0],
+        "summary": "90 FPS · 24 Мбит/с · NVENC",
+        "use_when": "Игры и прокрутка",
+        "hint": "Для быстрого движения на экране от 90 Гц.",
+    },
+    "maximum": {
+        "title": "Максимальный",
+        "fps": "120",
+        "bitrate": "40",
+        "encoder": ENCODER_METHODS[3],
+        "summary": "120 FPS · 40 Мбит/с · NVENC H.265",
+        "use_when": "Экран от 120 Гц",
+        "hint": "Для самых быстрых сцен, если на диске достаточно места.",
+    },
+}
+QUALITY_PRESET_ORDER = ("economy", "text", "standard", "motion", "maximum")
+
+def estimate_recording_mb_per_minute(bitrate_mbps):
+    """Примерный размер минуты видео: МБ/мин = Мбит/с × 60 / 8. None при мусоре."""
+    try:
+        mbps = float(bitrate_mbps)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if mbps <= 0:
+        return None
+    return mbps * 60.0 / 8.0
+
+
+def format_free_disk_summary(folder):
+    """«свободно 118 ГБ» для выбранной папки; None, если диск не читается."""
+    try:
+        usage = shutil.disk_usage(str(folder or ""))
+    except Exception:
+        return None
+    gib = usage.free / (1024 ** 3)
+    if gib >= 1024:
+        return f"свободно {gib / 1024:.1f} ТБ"
+    if gib >= 100:
+        return f"свободно {gib:.0f} ГБ"
+    if gib >= 1:
+        return f"свободно {gib:.1f} ГБ"
+    return f"свободно {usage.free / (1024 ** 2):.0f} МБ"
+
 def get_app_folder():
     """Корневая папка модульного проекта или папка собранного EXE."""
     if getattr(sys, "frozen", False):
@@ -195,6 +300,11 @@ def default_recording_output_folder():
         except Exception:
             continue
     return str(Path(tempfile.gettempdir()) / APP_NAME)
+
+
+def resolve_recording_output_folder(value):
+    text = (value or "").strip()
+    return Path(os.path.expanduser(text) if text else default_recording_output_folder()).absolute()
 
 
 def get_bundle_folder():
@@ -274,7 +384,7 @@ def get_program_entry_path():
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve()
     candidates = [
-        APP_DIR / "Screen Recorder Pro.py",
+        APP_DIR / "ZeTer Screen Recorder.py",
         APP_DIR / "main.py",
     ]
     for candidate in candidates:
@@ -291,24 +401,11 @@ def write_modular_source_snapshot(target_path, max_bytes=5_000_000):
     target_path = Path(target_path)
     root = get_source_snapshot_root()
     chunks = [
-        "# SCREEN RECORDER PRO — MODULAR SOURCE SNAPSHOT\n",
+        f"# {APP_TITLE} — MODULAR SOURCE SNAPSHOT\n",
         f"# Project root: {root}\n\n",
     ]
     total = sum(len(chunk.encode("utf-8")) for chunk in chunks)
-    candidates = []
-    for path in root.rglob("*.py"):
-        try:
-            relative = path.relative_to(root)
-        except Exception:
-            continue
-        parts_lower = {part.lower() for part in relative.parts}
-        if "__pycache__" in parts_lower or "логи проблем" in parts_lower:
-            continue
-        if relative.parts and relative.parts[0].startswith("_original"):
-            continue
-        candidates.append((str(relative).lower(), path, relative))
-
-    for _key, path, relative in sorted(candidates):
+    for path, relative in iter_runtime_sources(root):
         try:
             body = path.read_text(encoding="utf-8")
         except Exception as exc:
@@ -339,16 +436,7 @@ def write_modular_source_manifest(target_path):
     target_path = Path(target_path)
     root = get_source_snapshot_root()
     files = []
-    for path in root.rglob("*.py"):
-        try:
-            relative = path.relative_to(root)
-        except Exception:
-            continue
-        parts_lower = {part.lower() for part in relative.parts}
-        if "__pycache__" in parts_lower or "логи проблем" in parts_lower:
-            continue
-        if relative.parts and relative.parts[0].startswith("_original"):
-            continue
+    for path, relative in iter_runtime_sources(root):
         try:
             raw = path.read_bytes()
             stat = path.stat()
@@ -461,6 +549,8 @@ DATA_DIR = get_writable_data_root()
 SETTINGS_DIR = DATA_DIR / "settings"
 SETTINGS_PATH = SETTINGS_DIR / "settings.json"
 SETTINGS_BACKUP_PATH = SETTINGS_DIR / "settings.backup.json"
+# История готовых записей: хранит записи, даже если файл потом удалили с диска.
+RECENT_RECORDINGS_PATH = DATA_DIR / "recent_recordings.json"
 LOGS_DIR = get_extended_logs_root()
 TEMP_RECORDINGS_DIR = DATA_DIR / "recording_temp"
 
@@ -559,7 +649,7 @@ class SingleInstanceGuard:
         text = "Программа для записи экрана уже запущена. Вторую копию запускать нельзя."
         if os.name == "nt":
             try:
-                ctypes.windll.user32.MessageBoxW(None, text, "Screen Recorder Pro", 0x40)
+                ctypes.windll.user32.MessageBoxW(None, text, APP_TITLE, 0x40)
                 return
             except Exception:
                 pass

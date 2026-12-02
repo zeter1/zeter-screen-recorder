@@ -3,22 +3,10 @@ from ..shared import *
 
 class WebcamDevicesMixin:
     def get_dshow_video_devices(self):
-        if os.name != "nt":
-            return []
-        try:
-            result = self.run_managed_process(
-                [self.ffmpeg_path, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=10,
-                creationflags=self.creation_flags(),
-                expected_returncodes=(0, 1),
-            )
-            text = (result.stderr or "") + "\n" + (result.stdout or "")
-        except Exception:
-            return []
+        return self.parse_dshow_video_devices(self.get_dshow_device_listing() or "")
 
+    @staticmethod
+    def parse_dshow_video_devices(text):
         devices = []
         in_video_section = False
         for line in text.splitlines():
@@ -38,7 +26,9 @@ class WebcamDevicesMixin:
         return devices
 
     def refresh_webcam_devices(self, silent=False):
-        devices = self.get_dshow_video_devices()
+        self.request_device_refresh("webcam", silent=silent)
+
+    def apply_webcam_device_results(self, devices, *, silent):
         old = str(self.webcam_device_var.get() or WEBCAM_AUTO).strip() or WEBCAM_AUTO
         values = [WEBCAM_AUTO]
         for name in devices:

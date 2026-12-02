@@ -1,3 +1,4 @@
+import math
 from ..shared import *
 from ..components.audio_loopback import WasapiLoopbackWaveRecorder
 
@@ -33,6 +34,62 @@ class SegmentAudioMixin:
                 pass
         longest = max(durations or [0.0])
         return int(min(1800.0, max(180.0, 120.0 + longest / 20.0)))
+
+    @staticmethod
+    def refine_loopback_video_anchor(first_anchor, samples, segment_key, session_id,
+                                     process_pid, effective_fps):
+        """Correct a delayed first progress report only with stable early CFR evidence."""
+        fallback = (first_anchor, "ffmpeg_first_real_frame_estimate")
+        if not segment_key or session_id is None or process_pid is None:
+            return fallback
+        try:
+            first = float(first_anchor)
+            fps = float(effective_fps)
+            if not math.isfinite(first) or not math.isfinite(fps) or fps <= 0:
+                return fallback
+        except (TypeError, ValueError, OverflowError):
+            return fallback
+
+        startup = []
+        first_sample_seen = False
+        for row in samples or ():
+            if (not isinstance(row, dict) or row.get("segment_path") != segment_key
+                    or row.get("recording_session_id") != session_id
+                    or row.get("ffmpeg_pid") != process_pid
+                    or row.get("capture_backend") != "ddagrab"
+                    or row.get("progress") != "continue"):
+                continue
+            try:
+                now, elapsed, out, frame, speed = (float(row[k]) for k in (
+                    "perf_counter", "elapsed_from_ffmpeg_launch_seconds",
+                    "out_time_seconds", "frame", "speed"))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if (not all(math.isfinite(x) for x in (now, elapsed, out, frame, speed))
+                    or not 0 <= elapsed <= 6 or frame <= 0 or out <= 0
+                    or abs(frame / fps - out) > max(0.075, 3 / fps)):
+                continue
+            launch = now - elapsed
+            anchor = max(launch, now - out)
+            if not first_sample_seen:
+                if abs(anchor - first) > 0.02:
+                    return fallback
+                first_sample_seen = True
+                continue
+            if out >= 1.0 and 0.95 <= speed <= 1.05:
+                if startup and (now <= startup[-1][0] or out <= startup[-1][1]):
+                    return fallback
+                startup.append((now, out, anchor, launch))
+
+        if len(startup) < 3 or startup[-1][0] - startup[0][0] < 1:
+            return fallback
+        anchors = [row[2] for row in startup]
+        if max(anchors) - min(anchors) > 0.12:
+            return fallback
+        candidate = statistics.median(anchors)
+        if candidate < max(row[3] for row in startup) - 0.002 or first - candidate < 0.15:
+            return fallback
+        return candidate, "ffmpeg_stable_startup_progress_estimate"
 
     @staticmethod
     def build_python_loopback_sync_plan(loopback_start_perf, video_start_perf, ignore_below_seconds=0.02):
@@ -359,10 +416,22 @@ class SegmentAudioMixin:
                     )
                 finished = False
             video_start_perf = getattr(self, "segment_capture_started_perf", None)
+            progress_lock = getattr(self, "recording_progress_lock", None)
+            samples = []
+            if progress_lock is not None:
+                with progress_lock:
+                    samples = list(getattr(self, "recording_progress_samples", ()) or ())
+            video_start_perf, anchor_source = self.refine_loopback_video_anchor(
+                video_start_perf, samples, segment_key,
+                getattr(self, "recording_session_id", None),
+                getattr(self, "recording_ffmpeg_pid", None),
+                getattr(self, "recording_effective_fps", None),
+            )
             sync_plan = self.build_python_loopback_sync_plan(
                 getattr(recorder, "capture_start_perf", None),
                 video_start_perf,
             )
+            sync_plan["anchor_source"] = anchor_source
             if metadata is not None:
                 audio_client_started_perf = getattr(recorder, "audio_client_started_perf", None)
                 metadata.update({
@@ -383,9 +452,26 @@ class SegmentAudioMixin:
                 })
                 metadata["wav_validation"] = wav_validation
             try:
-                size = Path(wav_path).stat().st_size if wav_path and Path(wav_path).exists() else 0
-                if metadata is not None:
-                    metadata["wav_size_bytes"] = int(size)
+                size = Path(wav_path).stat().st_size if wav_path else 0
+            except OSError as exc:
+                size = 0
+                if stop_error is None:
+                    stop_error = exc
+                finished = False
+            if metadata is not None:
+                metadata["wav_size_bytes"] = int(size)
+            # Publish the validated WAV mapping before optional logging. A full
+            # log disk must never suppress otherwise usable audio.
+            if segment and wav_path and finished and size > 44:
+                self.python_loopback_audio_segments[str(Path(segment))] = Path(wav_path)
+                if stop_error is None:
+                    try:
+                        self.persist_loopback_recovery_anchor(segment, wav_path, metadata)
+                    except Exception as exc:
+                        self.log_exception("persist_loopback_recovery_anchor", exc)
+            elif segment:
+                self.python_loopback_audio_segments.pop(str(Path(segment)), None)
+            try:
                 if self.log_handle:
                     self.log_handle.write(
                         f"python_coreaudio_loopback_stop={wav_path}, size={size}, "
@@ -397,17 +483,12 @@ class SegmentAudioMixin:
                         f"loopback_start_minus_video={sync_plan.get('loopback_start_minus_video_start_seconds')}\n"
                     )
                     self.log_handle.flush()
-                if segment and wav_path and finished and size > 44:
-                    self.python_loopback_audio_segments[str(Path(segment))] = Path(wav_path)
-                    if stop_error is None:
-                        self.persist_loopback_recovery_anchor(segment, wav_path, metadata)
-                elif segment:
-                    self.python_loopback_audio_segments.pop(str(Path(segment)), None)
+                if segment and not (wav_path and finished and size > 44):
                     self.log_message(
                         f"CoreAudio loopback WAV is not complete; system audio will not be mixed for segment {segment}."
                     )
-            except Exception:
-                pass
+            except Exception as exc:
+                self.log_exception("loopback_stop_log", exc)
             try:
                 self.problem_log_event("python_loopback_capture_stopped", {
                     "segment_path": segment_key,
@@ -424,10 +505,7 @@ class SegmentAudioMixin:
                 self.write_python_loopback_audio_sync_report()
             except Exception:
                 pass
-        try:
-            size = Path(wav_path).stat().st_size if wav_path and Path(wav_path).exists() else 0
-        except Exception:
-            size = 0
+        # Use the same observed size as the mapping decision above.
         if stop_error is not None:
             self.mark_system_audio_incomplete(
                 f"CoreAudio loopback остановился с ошибкой: {stop_error}",
@@ -921,7 +999,10 @@ class SegmentAudioMixin:
                 "-video_track_timescale",
                 str(self.MP4_VIDEO_TRACK_TIMESCALE),
             ]
-            if self.should_use_hevc():
+            # Выравнивание выполняется в фоновом потоке финализации, поэтому
+            # нельзя читать Tkinter-переменную encoder_var в этом методе.
+            # Значение уже снято в главном потоке перед запуском воркера.
+            if bool(getattr(self, "recording_save_hevc", False)):
                 command += ["-tag:v", "hvc1"]
         command += [str(output_path)]
 

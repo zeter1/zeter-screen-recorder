@@ -1,8 +1,8 @@
 **Язык / Language:** [Русский](README.md) · **English**
 
-# Screen Recorder Pro
+# ZeTer Screen Recorder
 
-**Screen Recorder Pro** is an advanced Windows application for screen recording and screenshots. It is written in Python and uses FFmpeg, Desktop Duplication, NVENC, system-audio capture, global hotkeys, and a dedicated diagnostics layer.
+**ZeTer Screen Recorder** is an advanced Windows application for screen recording and screenshots. It is written in Python and uses FFmpeg, Desktop Duplication, NVENC, system-audio capture, global hotkeys, and a dedicated diagnostics layer.
 
 The application is designed for stable long-running capture: it manages FFmpeg child processes, recovers from selected failure modes, handles multiple audio sources, and preserves useful diagnostics when something goes wrong.
 
@@ -10,15 +10,25 @@ The application is designed for stable long-running capture: it manages FFmpeg c
 
 > Windows builds are marked **Prerelease**: they are preliminary builds for testing. A release build may differ from the current source.
 
-1. Open [GitHub Releases](https://github.com/zeter1/Screen-Recorder-Pro/releases) and expand **Assets** for the build you choose.
-2. Download and run `Screen-Recorder-Pro.exe`.
+1. Open [GitHub Releases](https://github.com/zeter1/zeter-screen-recorder/releases) and expand **Assets** for the build you choose.
+2. Download and run `ZeTer-Screen-Recorder.exe`.
 3. Select a monitor/region, audio sources, and output folder, then start recording.
 
 Python, FFmpeg/ffprobe, and project dependencies are included. NVIDIA NVENC requires a compatible NVIDIA GPU; software CPU encoding is also available. Check a short recording with your chosen audio sources before an important session.
 
-CI runs regression checks and a headless packaged smoke test. `Screen-Recorder-Pro.sha256.txt` is published beside the EXE. Headless checks do not verify your screen/audio devices, visual smoothness, or audio synchronization.
+CI runs regression checks and a headless packaged smoke test. `ZeTer-Screen-Recorder.sha256.txt` is published beside the EXE. Headless checks do not verify your screen/audio devices, visual smoothness, or audio synchronization.
 
 > The EXE is not commercially code-signed; Windows SmartScreen may warn about a new or rarely downloaded file.
+
+## Screenshots
+
+| Screen recording | Recent recordings |
+| --- | --- |
+| [![Screen recording](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png) | [![Recent recordings](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png) |
+
+| Settings | About |
+| --- | --- |
+| [![Settings](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png) | [![About](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png) |
 
 ## What this project demonstrates
 
@@ -60,8 +70,8 @@ Use a current x64 Python release for Windows.
 ### 3. Download the project
 
 ```bash
-git clone https://github.com/zeter1/Screen-Recorder-Pro.git
-cd Screen-Recorder-Pro
+git clone https://github.com/zeter1/zeter-screen-recorder.git
+cd zeter-screen-recorder
 ```
 
 ### 4. Install dependencies
@@ -73,7 +83,7 @@ python -m pip install -r requirements.txt
 ## Running from source
 
 ```powershell
-python "Screen Recorder Pro.py"
+python "ZeTer Screen Recorder.py"
 ```
 
 or:
@@ -108,7 +118,7 @@ Desktop Duplication / ddagrab
 
 ```text
 main.py
-Screen Recorder Pro.py
+ZeTer Screen Recorder.py
 verify_project.py
 verify_capture_recovery.py
 verify_save_safety.py

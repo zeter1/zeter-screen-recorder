@@ -26,10 +26,12 @@ class FinalizeMixin:
         if (getattr(self, "is_recording", False) or getattr(self, "is_finalizing", False)
                 or getattr(self, "is_starting", False) or getattr(self, "_exiting", False)):
             return
+        if getattr(self, "_orphan_scan_token", None) is not None:
+            return
         try:
             roots = []
             try:
-                folder = Path(self.output_folder.get().strip() or os.getcwd())
+                folder = resolve_recording_output_folder(self.output_folder.get())
                 roots.append(folder / ".recording_temp")
             except Exception:
                 pass
@@ -37,9 +39,28 @@ class FinalizeMixin:
             roots.append(DATA_DIR / "recording_temp_local")
 
             current = getattr(self, "temp_dir", None)
+            token = object()
+            self._orphan_scan_token = token
+            worker = threading.Thread(target=self.scan_orphan_segments_worker,
+                                      args=(token, tuple(roots), current),
+                                      name="orphan-recording-scan", daemon=True)
+            self._orphan_scan_thread = worker
+            try:
+                worker.start()
+            except Exception:
+                self._orphan_scan_token = None
+                self._orphan_scan_thread = None
+                raise
+        except Exception as exc:
+            self.log_exception("recover_orphan_segments", exc)
+
+    def scan_orphan_segments_worker(self, token, roots, current):
+        try:
             orphans = []
             seen = set()
             for root in roots:
+                if getattr(self, "_exiting", False):
+                    break
                 try:
                     if not root or not root.exists():
                         continue
@@ -48,6 +69,8 @@ class FinalizeMixin:
                         continue
                     seen.add(root_key)
                     for session_dir in sorted(root.iterdir()):
+                        if getattr(self, "_exiting", False):
+                            break
                         if not session_dir.is_dir() or session_dir == current:
                             continue
                         try:
@@ -59,11 +82,24 @@ class FinalizeMixin:
                             continue
                         if segs:
                             orphans.append((session_dir, segs))
-                except Exception:
+                except OSError as exc:
+                    self.log_exception("scan_orphan_segments.root", exc)
                     continue
+        except Exception as exc:
+            self.log_exception("scan_orphan_segments_worker", exc)
+            orphans = []
+        self.hotkey_action_queue.put(("orphan_scan_finished", token, tuple(orphans)))
 
-            if not orphans:
-                return
+    def finish_orphan_scan(self, token, orphans):
+        if getattr(self, "_orphan_scan_token", None) is not token:
+            return
+        self._orphan_scan_token = None
+        self._orphan_scan_thread = None
+        if (not orphans or not self.running or getattr(self, "is_recording", False)
+                or getattr(self, "is_starting", False) or getattr(self, "is_finalizing", False)
+                or getattr(self, "_exiting", False)):
+            return
+        try:
             if not messagebox.askyesno(
                 "Найдены незавершённые записи",
                 f"Обнаружены недописанные записи из прошлого сеанса: {len(orphans)} шт.\n\n"
@@ -73,14 +109,14 @@ class FinalizeMixin:
 
             self.start_orphan_recovery(orphans)
         except Exception as exc:
-            self.log_exception("recover_orphan_segments", exc)
+            self.log_exception("finish_orphan_scan", exc)
 
     def start_orphan_recovery(self, orphans):
         # Confirmation dialogs process Tk events: recheck state after the dialog closed.
         if (self.is_recording or self.is_finalizing or getattr(self, "is_starting", False)
                 or getattr(self, "_exiting", False)):
             return
-        output_folder = Path(self.output_folder.get().strip() or os.getcwd())
+        output_folder = resolve_recording_output_folder(self.output_folder.get())
         results = queue.Queue(maxsize=1)
         self._orphan_recovery_results = results
         self.is_finalizing = True
@@ -218,78 +254,91 @@ class FinalizeMixin:
         plans = [self.load_recovery_loopback_plan(path, wav) if wav.exists() else None
                  for path, wav in zip(segs, wavs)]
         needs_audio = any(item["audio"] for item in details) or any(plan is not None for plan in plans)
-        out_dir = Path(output_folder) if output_folder is not None else Path(self.output_folder.get().strip() or os.getcwd())
+        out_dir = Path(output_folder) if output_folder is not None else resolve_recording_output_folder(self.output_folder.get())
         out_dir.mkdir(parents=True, exist_ok=True)
         # Stage on the destination volume; the recording temp root may be on another drive.
         stage = Path(tempfile.mkdtemp(prefix=".recovery_candidate_", dir=out_dir))
-        prepared = []
-        for index, (source, info, wav, plan) in enumerate(zip(segs, details, wavs, plans)):
-            output = stage / f"part_{index:04d}.mkv"
-            cmd = [self.ffmpeg_path, "-n", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(source)]
-            if plan is not None:
-                from ..components.audio_loopback import WasapiLoopbackWaveRecorder
-                if not WasapiLoopbackWaveRecorder.inspect_wav_file(wav).get("valid"):
-                    raise RuntimeError("Повреждён системный WAV; исходники сохранены.")
-                wav_duration = float(self.get_media_duration(wav))
-                effective = max(0.0, wav_duration - plan["trim_loopback_start_seconds"]) + plan["delay_loopback_start_seconds"]
-                if abs(effective - info["duration"]) > 1.0:
-                    raise RuntimeError("Системный WAV не покрывает видеосегмент; исходники сохранены.")
-                cmd += ["-i", str(wav)]
-                audio_filter = self.build_python_loopback_audio_filter(plan)
-                if info["audio"]:
-                    graph = (f"[1:a:0]{audio_filter}[sys];"
-                             "[0:a:0][sys]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95,apad[out]")
+        try:
+            prepared = []
+            for index, (source, info, wav, plan) in enumerate(zip(segs, details, wavs, plans)):
+                output = stage / f"part_{index:04d}.mkv"
+                cmd = [self.ffmpeg_path, "-n", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(source)]
+                if plan is not None:
+                    from ..components.audio_loopback import WasapiLoopbackWaveRecorder
+                    if not WasapiLoopbackWaveRecorder.inspect_wav_file(wav).get("valid"):
+                        raise RuntimeError("Повреждён системный WAV; исходники сохранены.")
+                    wav_duration = float(self.get_media_duration(wav))
+                    effective = max(0.0, wav_duration - plan["trim_loopback_start_seconds"]) + plan["delay_loopback_start_seconds"]
+                    if abs(effective - info["duration"]) > 1.0:
+                        raise RuntimeError("Системный WAV не покрывает видеосегмент; исходники сохранены.")
+                    cmd += ["-i", str(wav)]
+                    audio_filter = self.build_python_loopback_audio_filter(plan)
+                    if info["audio"]:
+                        graph = (f"[1:a:0]{audio_filter}[sys];"
+                                 "[0:a:0][sys]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95,apad[out]")
+                    else:
+                        graph = f"[1:a:0]{audio_filter},apad[out]"
+                    cmd += ["-filter_complex", graph, "-map", "0:v:0", "-map", "[out]"]
+                elif needs_audio and not info["audio"]:
+                    cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0"]
                 else:
-                    graph = f"[1:a:0]{audio_filter},apad[out]"
-                cmd += ["-filter_complex", graph, "-map", "0:v:0", "-map", "[out]"]
-            elif needs_audio and not info["audio"]:
-                cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0"]
-            else:
-                cmd += ["-map", "0:v:0"] + (["-map", "0:a:0", "-af", "apad"] if needs_audio else [])
-            cmd += ["-c:v", "copy"]
-            if needs_audio:
-                cmd += ["-c:a", "aac", "-b:a", self.get_recording_audio_bitrate_safe(), "-ar", "48000", "-ac", "2", "-shortest"]
-            cmd += [str(output)]
-            result = self.run_managed_process(cmd, capture_output=True, text=True, timeout=1800, creationflags=self.creation_flags())
+                    cmd += ["-map", "0:v:0"] + (["-map", "0:a:0", "-af", "apad"] if needs_audio else [])
+                cmd += ["-c:v", "copy"]
+                if needs_audio:
+                    cmd += ["-c:a", "aac", "-b:a", self.get_recording_audio_bitrate_safe(), "-ar", "48000", "-ac", "2", "-shortest"]
+                cmd += [str(output)]
+                result = self.run_managed_process(cmd, capture_output=True, text=True, timeout=1800, creationflags=self.creation_flags())
+                if result.returncode != 0:
+                    raise RuntimeError(f"Не удалось подготовить сегмент восстановления: {result.stderr}")
+                checked = self.inspect_recovery_video(output)
+                if checked["frames"] != info["frames"] or abs(checked["duration"] - info["duration"]) > 0.15 or checked["audio"] != needs_audio:
+                    raise RuntimeError("Сегмент восстановления неполон; исходники сохранены.")
+                prepared.append(output)
+            list_path = stage / "segments.txt"
+            with list_path.open("w", encoding="utf-8") as file:
+                for path in prepared:
+                    safe = str(path).replace("\\", "/").replace("'", "'\\''")
+                    file.write(f"file '{safe}'\n")
+            partial = stage / "result.mkv"
+            result = self.run_managed_process(
+                [self.ffmpeg_path, "-n", "-nostdin", "-hide_banner", "-loglevel", "error",
+                 "-f", "concat", "-safe", "0", "-i", str(list_path), "-map", "0", "-c", "copy", str(partial)],
+                capture_output=True, text=True, timeout=1800, creationflags=self.creation_flags())
             if result.returncode != 0:
-                raise RuntimeError(f"Не удалось подготовить сегмент восстановления: {result.stderr}")
-            checked = self.inspect_recovery_video(output)
-            if checked["frames"] != info["frames"] or abs(checked["duration"] - info["duration"]) > 0.15 or checked["audio"] != needs_audio:
-                raise RuntimeError("Сегмент восстановления неполон; исходники сохранены.")
-            prepared.append(output)
-        list_path = stage / "segments.txt"
-        with list_path.open("w", encoding="utf-8") as file:
-            for path in prepared:
-                safe = str(path).replace("\\", "/").replace("'", "'\\''")
-                file.write(f"file '{safe}'\n")
-        partial = stage / "result.mkv"
-        result = self.run_managed_process(
-            [self.ffmpeg_path, "-n", "-nostdin", "-hide_banner", "-loglevel", "error",
-             "-f", "concat", "-safe", "0", "-i", str(list_path), "-map", "0", "-c", "copy", str(partial)],
-            capture_output=True, text=True, timeout=1800, creationflags=self.creation_flags())
-        if result.returncode != 0:
-            raise RuntimeError(f"FFmpeg не восстановил запись: {result.stderr}")
-        final = self.inspect_recovery_video(partial)
-        if (final["frames"] != sum(item["frames"] for item in details)
-                or abs(final["duration"] - sum(item["duration"] for item in details)) > max(0.2, 0.1 * len(details))
-                or final["audio"] != needs_audio):
-            raise RuntimeError("Восстановленная запись не прошла проверку полноты; исходники сохранены.")
-        if needs_audio:
-            timing = final["timing"]
-            if timing.get("audio_end") is None or abs(timing["audio_end"] - timing["video_end"]) > max(0.2, 0.1 * len(details)):
-                raise RuntimeError("Звук восстановленной записи не покрывает видео; исходники сохранены.")
-        out_dir = Path(output_folder) if output_folder is not None else Path(self.output_folder.get().strip() or os.getcwd())
-        out_dir.mkdir(parents=True, exist_ok=True)
-        base = f"Восстановленная запись {session_dir.name}"
-        out_path = out_dir / f"{base}.mkv"
-        counter = 2
-        while out_path.exists():
-            out_path = out_dir / f"{base} ({counter}).mkv"
-            counter += 1
-        # Windows rename refuses to overwrite an existing target, including a late collision.
-        os.rename(partial, out_path)
-        self.diagnostic_log("recovered_session_sources_retained", {"session_dir": session_dir, "output_path": out_path})
-        return out_path
+                raise RuntimeError(f"FFmpeg не восстановил запись: {result.stderr}")
+            final = self.inspect_recovery_video(partial)
+            if (final["frames"] != sum(item["frames"] for item in details)
+                    or abs(final["duration"] - sum(item["duration"] for item in details)) > max(0.2, 0.1 * len(details))
+                    or final["audio"] != needs_audio):
+                raise RuntimeError("Восстановленная запись не прошла проверку полноты; исходники сохранены.")
+            if needs_audio:
+                timing = final["timing"]
+                if timing.get("audio_end") is None or abs(timing["audio_end"] - timing["video_end"]) > max(0.2, 0.1 * len(details)):
+                    raise RuntimeError("Звук восстановленной записи не покрывает видео; исходники сохранены.")
+            out_dir = Path(output_folder) if output_folder is not None else resolve_recording_output_folder(self.output_folder.get())
+            out_dir.mkdir(parents=True, exist_ok=True)
+            base = f"Восстановленная запись {session_dir.name}"
+            # Windows rename refuses to overwrite an existing target, including a
+            # late collision (антивирус, параллельный файл). Используем тот же
+            # цикл, что и обычное сохранение.
+            target = out_dir / f"{base}.mkv"
+            counter = 2
+            while True:
+                try:
+                    os.rename(partial, target)
+                    break
+                except FileExistsError:
+                    target = out_dir / f"{base} ({counter}).mkv"
+                    counter += 1
+            self.diagnostic_log("recovered_session_sources_retained", {"session_dir": session_dir, "output_path": target})
+            return target
+        finally:
+            # Рабочая копия больше не нужна ни при успехе, ни при ошибке:
+            # исходные сегменты и звук сохраняются в папке сессии в любом случае.
+            try:
+                shutil.rmtree(stage, ignore_errors=True)
+            except Exception:
+                pass
 
     @staticmethod
     def build_capture_recovery_plan(video_duration, target_duration, fps):
@@ -439,6 +488,64 @@ class FinalizeMixin:
             prepared.append(output)
         return prepared
 
+    def try_repair_invalid_segment(self, path, original_error):
+        """Пробует пересобрать повреждённый сегмент (-c copy) перед отказом.
+
+        FFmpeg, убитый после таймаута остановки, может оставить контейнер без
+        корректного trailer. Часто данные внутри целы, и обычный remux их
+        спасает. Возвращает путь исправленной копии или None, если ремонт
+        не помог; в этом случае сохраняется исходная ошибка сегмента.
+        """
+        path = Path(path)
+        repaired = path.with_name(path.stem + "_repaired" + path.suffix)
+        try:
+            command = [
+                self.ffmpeg_path, "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+                "-i", str(path), "-c", "copy", str(repaired),
+            ]
+            self.append_ffmpeg_problem_log("repair invalid segment start", command=command, extra={
+                "source": path,
+                "original_error": original_error,
+            })
+            result = self.run_managed_process(
+                command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=600,
+                creationflags=self.creation_flags(),
+            )
+            self.append_ffmpeg_problem_log("repair invalid segment finish", command=command, extra={
+                "return_code": result.returncode,
+                "stderr": (result.stderr or "")[-4000:],
+                "output": repaired,
+            })
+            if result.returncode != 0:
+                return None
+            self.validate_media_file(repaired, label="восстановленный сегмент")
+            self.diagnostic_log("invalid_segment_repaired", {
+                "recording_session_id": getattr(self, "recording_session_id", None),
+                "source": str(path),
+                "output": str(repaired),
+                "original_error": str(original_error),
+            }, level="WARN")
+            self.problem_log_event("invalid_segment_repaired", {
+                "source": str(path),
+                "output": str(repaired),
+                "original_error": str(original_error),
+            }, level="WARN")
+            return repaired
+        except Exception as exc:
+            self.log_exception(f"repair invalid segment {path}", exc)
+            try:
+                if repaired.exists():
+                    repaired.unlink()
+            except Exception:
+                pass
+            return None
+
     def merge_segments(self):
         valid_segments = []
         invalid_segments = []
@@ -447,8 +554,24 @@ class FinalizeMixin:
                 self.validate_media_file(path, label="сегмент записи")
                 valid_segments.append(path)
             except Exception as exc:
-                invalid_segments.append((path, str(exc)))
-                self.log_exception(f"invalid segment {path}", exc)
+                repaired = self.try_repair_invalid_segment(path, str(exc))
+                if repaired is not None:
+                    # Системный WAV и метаданные синхронизации привязаны к
+                    # исходному имени сегмента. Переносим их на исправленную
+                    # копию, чтобы системный звук не потерялся молча.
+                    old_key = str(Path(path))
+                    new_key = str(Path(repaired))
+                    wav = self.python_loopback_audio_segments.pop(old_key, None)
+                    if wav is not None:
+                        self.python_loopback_audio_segments[new_key] = wav
+                    sync_meta = self.python_loopback_sync_metadata.pop(old_key, None)
+                    if sync_meta is not None:
+                        sync_meta["segment_path"] = new_key
+                        self.python_loopback_sync_metadata[new_key] = sync_meta
+                    valid_segments.append(repaired)
+                else:
+                    invalid_segments.append((path, str(exc)))
+                    self.log_exception(f"invalid segment {path}", exc)
 
         if invalid_segments:
             details = "\n".join(f"{p}: {err}" for p, err in invalid_segments)
@@ -471,17 +594,34 @@ class FinalizeMixin:
 
         # The concat demuxer takes stream topology from the first input. Audio
         # appearing only in later segments can be silently discarded by FFmpeg.
+        # Без ffprobe проверить топологию невозможно: пропускаем проверку с
+        # предупреждением, чтобы запись без ffprobe всё же сохранялась.
+        ffprobe_available = bool(self.get_ffprobe_path())
         audio_presence = []
-        for segment in valid_segments:
-            timing = self.probe_av_stream_timing(segment)
-            if not timing:
-                raise RuntimeError("Не удалось проверить аудиодорожки перед склейкой; исходники сохранены.")
-            audio_presence.append(timing.get("audio_stream_index") is not None)
-        if len(set(audio_presence)) != 1:
-            raise RuntimeError(
-                "Набор аудиодорожек сегментов различается. Склейка остановлена, "
-                "чтобы не потерять записанный звук. Исходные видео и звук сохранены для восстановления."
-            )
+        if ffprobe_available:
+            for segment in valid_segments:
+                timing = self.probe_av_stream_timing(segment)
+                if not timing:
+                    raise RuntimeError("Не удалось проверить аудиодорожки перед склейкой; исходники сохранены.")
+                audio_presence.append(timing.get("audio_stream_index") is not None)
+            if len(set(audio_presence)) != 1:
+                raise RuntimeError(
+                    "Набор аудиодорожек сегментов различается. Склейка остановлена, "
+                    "чтобы не потерять записанный звук. Исходные видео и звук сохранены для восстановления."
+                )
+        else:
+            self.diagnostic_log("merge_audio_presence_check_skipped_no_ffprobe", {
+                "recording_session_id": getattr(self, "recording_session_id", None),
+                "segment_count": len(valid_segments),
+                "note_for_ai": (
+                    "ffprobe отсутствует, поэтому согласованность аудиодорожек "
+                    "сегментов перед concat не проверена. Файл публикуется с этим "
+                    "предупреждением; при потере звука в логах будут события FFmpeg."
+                ),
+            }, level="WARN")
+            self.problem_log_event("merge_audio_presence_check_skipped_no_ffprobe", {
+                "segment_count": len(valid_segments),
+            }, level="WARN")
 
         list_path = self.temp_dir / "segments.txt"
         with open(list_path, "w", encoding="utf-8") as file:

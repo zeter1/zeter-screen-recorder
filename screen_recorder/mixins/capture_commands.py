@@ -99,11 +99,14 @@ class CaptureCommandsMixin:
         intersections = self.get_capture_region_monitor_intersections(rects=rects)
         if intersections:
             return max(intersections, key=lambda item: item[1])[0]
+        return self.get_configured_monitor_index(len(rects))
+
+    def get_configured_monitor_index(self, monitor_count):
         try:
             index = max(0, int(self.monitor_index_var.get()) - 1)
         except Exception:
             index = 0
-        if index >= len(rects):
+        if index >= monitor_count:
             index = 0
         return index
 
@@ -161,59 +164,59 @@ class CaptureCommandsMixin:
         ]
 
         region = getattr(self, "capture_region", None)
-        if region and len(region) == 4:
-            try:
-                rx, ry, rw, rh = (int(v) for v in region)
-                ox, oy, sw, sh = self.get_selected_monitor_rect_for_ddagrab()
-                x1 = max(0, rx - ox)
-                y1 = max(0, ry - oy)
-                x2 = min(sw, rx + rw - ox)
-                y2 = min(sh, ry + rh - oy)
-                width = int(x2 - x1)
-                height = int(y2 - y1)
-                # H.264/H.265 4:2:0 требуют чётные размеры.
-                width -= width % 2
-                height -= height % 2
-                if width >= 2 and height >= 2:
-                    options.extend([
-                        f"video_size={width}x{height}",
-                        f"offset_x={int(x1)}",
-                        f"offset_y={int(y1)}",
-                    ])
-            except Exception as exc:
-                self.log_exception("build_ddagrab_source_expression.region", exc)
+        if region is not None:
+            x, y, width, height = self.validated_capture_crop(
+                region, self.get_selected_monitor_rect_for_ddagrab())
+            options.extend([
+                f"video_size={width}x{height}",
+                f"offset_x={x}",
+                f"offset_y={y}",
+            ])
 
         return "ddagrab=" + ":".join(options)
 
-    def build_capture_crop_prefix(self, capture_backend="gdigrab", raw_pipe=False):
-        """Возвращает crop-фильтр для выбранной области с учётом мультимонитора."""
-        # ddagrab обрезается непосредственно параметрами video_size/offset_x/
-        # offset_y. Так кадры не скачиваются на CPU только ради crop.
-        if capture_backend == "ddagrab":
-            return ""
-
-        region = getattr(self, "capture_region", None)
-        if not region or len(region) != 4 or raw_pipe:
-            return ""
+    @staticmethod
+    def validated_capture_crop(region, bounds):
+        """Never convert an invalid requested region into full-screen capture."""
         try:
-            rx, ry, rw, rh = (int(v) for v in region)
-            if rw < 2 or rh < 2:
-                return ""
-            ox, oy, sw, sh = self.get_virtual_screen_rect()
-            x1 = max(0, rx - ox)
-            y1 = max(0, ry - oy)
-            x2 = min(sw, rx + rw - ox)
-            y2 = min(sh, ry + rh - oy)
-            cw = int(x2 - x1)
-            ch = int(y2 - y1)
-            cw -= cw % 2
-            ch -= ch % 2
-            if cw < 2 or ch < 2:
-                return ""
-            return f"crop={cw}:{ch}:{int(x1)}:{int(y1)},"
-        except Exception as exc:
-            self.log_exception("build_capture_crop_prefix", exc)
+            if not isinstance(region, (tuple, list)) or len(region) != 4:
+                raise ValueError("invalid shape")
+            if any(type(value) is not int for value in region):
+                raise ValueError("non-integer coordinate")
+            rx, ry, rw, rh = region
+            ox, oy, sw, sh = bounds
+            if rw < 2 or rh < 2 or sw < 2 or sh < 2:
+                raise ValueError("invalid size")
+            x1, y1 = max(0, rx - ox), max(0, ry - oy)
+            x2, y2 = min(sw, rx + rw - ox), min(sh, ry + rh - oy)
+            width, height = x2 - x1, y2 - y1
+            width -= width % 2
+            height -= height % 2
+            if width < 2 or height < 2:
+                raise ValueError("region outside capture bounds")
+            return x1, y1, width, height
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                "Выбранная область недоступна или слишком мала. "
+                "Запись отменена; выделите область повторно."
+            ) from exc
+
+    def build_capture_crop_prefix(self, capture_backend="gdigrab", raw_pipe=False):
+        """GDI crops to the requested area or explicitly selected monitor."""
+        # ddagrab validates and crops in its source expression; DXcam raw
+        # input already has its own capture rectangle.
+        if capture_backend == "ddagrab" or raw_pipe:
             return ""
+        region = getattr(self, "capture_region", None)
+        if region is None and capture_backend == "gdigrab":
+            rects = self.get_monitor_rects()
+            if len(rects) > 1:
+                region = rects[self.get_ddagrab_output_index(rects=rects)]
+        if region is None:
+            return ""
+        x, y, width, height = self.validated_capture_crop(
+            region, self.get_virtual_screen_rect())
+        return f"crop={width}:{height}:{x}:{y},"
 
     def build_smooth_video_filter(self, fps_int, use_nvenc, raw_pipe=False, capture_backend="gdigrab"):
         """Создаёт ровный CFR без ускорения и без зависимости от рваных PTS ddagrab.

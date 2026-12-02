@@ -51,6 +51,51 @@ def find_invalid_staticmethods() -> list[str]:
     return problems
 
 
+REENTRANT_UPDATE_GUARDED_METHODS = (
+    ("screen_recorder/mixins/instant_buffer.py", "wait_for_preflight_caches"),
+    ("screen_recorder/mixins/recording_session.py", "start_new_segment"),
+)
+
+
+def find_reentrant_root_update_in_start_path() -> list[str]:
+    """Ищет self.root.update() в циклах ожидания старта записи.
+
+    Реентрантный update() внутри обработчика кнопки «Начать запись» повторно
+    обрабатывает клики и таймеры Tk: кнопки срабатывали повторно, а окно на
+    секунды выглядело зависшим. В старт-пути допустим только update_idletasks().
+    """
+    problems: list[str] = []
+    for relative, method_name in REENTRANT_UPDATE_GUARDED_METHODS:
+        path = ROOT / relative
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except Exception as exc:
+            problems.append(f"{relative}: не удалось разобрать AST: {exc}")
+            continue
+        for function_node in (
+            node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ):
+            if function_node.name != method_name:
+                continue
+            for call in ast.walk(function_node):
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+                    continue
+                if call.func.attr != "update" or not isinstance(call.func.value, ast.Attribute):
+                    continue
+                value = call.func.value
+                if (
+                    isinstance(value.value, ast.Name)
+                    and value.value.id == "self"
+                    and value.attr == "root"
+                ):
+                    problems.append(
+                        f"{relative}:{call.lineno} {method_name}: "
+                        "реентрантный self.root.update() в старт-пути; "
+                        "допустим только update_idletasks()"
+                    )
+    return problems
+
+
 def main() -> int:
     print("1. Компиляция всех Python-файлов...")
     if not compileall.compile_dir(str(ROOT), quiet=1):
@@ -65,20 +110,36 @@ def main() -> int:
             print(" -", problem)
         return 1
 
+    print("2б. Проверка старт-пути на реентрантный root.update()...")
+    reentrant_problems = find_reentrant_root_update_in_start_path()
+    if reentrant_problems:
+        print("ОШИБКА: реентрантный update() зависает и дублирует клики:")
+        for problem in reentrant_problems:
+            print(" -", problem)
+        return 1
+
     print("3. Импорт главного класса...")
     from screen_recorder.app import ScreenRecorderProWin11
     from screen_recorder.shared import (
         APP_BUILD,
         APP_DIR,
+        ENCODER_METHODS,
         NO_AUDIO,
-        Image,
+        PAUSE_HOTKEY_DEFAULT,
+        QUALITY_PRESETS,
+        QUALITY_PRESET_ORDER,
         RECORDING_CURSOR_SIZE_PERCENT_OPTIONS,
+        Image,
         default_recording_output_folder,
+        estimate_recording_mb_per_minute,
+        format_free_disk_summary,
         is_probably_temporary_path,
         normalize_recording_cursor_size_percent,
         normalize_screenshot_annotation_color,
         normalize_screenshot_annotation_size,
+        normalize_video_bitrate_mbps,
     )
+    from screen_recorder.mixins.settings import SETTINGS_TAB_VARS, build_default_settings
 
     methods = {
         name for name, value in inspect.getmembers(ScreenRecorderProWin11)
@@ -119,6 +180,20 @@ def main() -> int:
         "close_recording_problem_log_session",
         "summarize_resource_pressure",
         "summarize_visual_diagnostic_coverage",
+        "should_skip_final_timing_validation",
+        "try_repair_invalid_segment",
+        "build_overview_settings",
+        "build_controls_settings",
+        "refresh_settings_overview",
+        "apply_quality_preset",
+        "confirm_reset_settings_tab",
+        "confirm_reset_all_settings",
+        "reset_settings_tab",
+        "reset_all_settings",
+        "flash_settings_saved_badge",
+        "register_settings_search_item",
+        "open_settings_section",
+        "handle_pause_hotkey",
     }
     missing = sorted(required - methods)
     if missing:
@@ -290,6 +365,46 @@ def main() -> int:
         print("ОШИБКА: cursor overlay не поддерживает Tk wrapper HWND и абсолютные координаты.")
         return 1
 
+    print("3в. Регрессионная проверка фоновой финализации и старта записи...")
+    align_source = inspect.getsource(ScreenRecorderProWin11.align_segment_audio_to_video)
+    if "self.should_use_hevc()" in align_source:
+        print("ОШИБКА: align_segment_audio_to_video снова читает Tk-переменную из фонового потока.")
+        return 1
+    if "recording_save_hevc" not in align_source:
+        print("ОШИБКА: align_segment_audio_to_video не использует снятое в GUI-потоке recording_save_hevc.")
+        return 1
+
+    start_source = inspect.getsource(ScreenRecorderProWin11.start_recording)
+    region_assign = "self.capture_region = self._pending_region"
+    if region_assign not in start_source:
+        print("ОШИБКА: перенос разовой области исчез из start_recording.")
+        return 1
+    if not (
+        start_source.index(region_assign)
+        > start_source.index("self.validate_encoder_choice_before_recording()")
+        and start_source.index(region_assign)
+        > start_source.index("self.check_disk_space_or_warn()")
+    ):
+        print("ОШИБКА: разовая область применяется раньше preflight и сгорает при отмене старта.")
+        return 1
+    if "%Y-%m-%d_%H-%M-%S-%f" not in start_source:
+        print("ОШИБКА: recording_session_id снова без миллисекунд; две записи в одну секунду конфликтуют.")
+        return 1
+
+    check_ffmpeg_source = inspect.getsource(ScreenRecorderProWin11.check_ffmpeg)
+    if "shutil.which" not in check_ffmpeg_source:
+        print("ОШИБКА: check_ffmpeg потерял дешёвую проверку существования файла в GUI-потоке.")
+        return 1
+
+    if hasattr(ScreenRecorderProWin11, "fast_move_segment_to_output"):
+        print("ОШИБКА: мёртвый fast_move_segment_to_output вернулся; сохранение идёт только через remux.")
+        return 1
+
+    init_source = inspect.getsource(ScreenRecorderProWin11.__init__)
+    if "stale_ffmpeg_cleanup" not in init_source:
+        print("ОШИБКА: чистка старых ffmpeg.exe снова блокирует GUI-поток при старте.")
+        return 1
+
     from screen_recorder.mixins import instant_buffer as instant_buffer_module
 
     class FakeCursorWindow:
@@ -391,6 +506,100 @@ def main() -> int:
     settings_source = inspect.getsource(ScreenRecorderProWin11.save_settings)
     if '"cursor_size_percent"' not in settings_source:
         print("ОШИБКА: размер курсора не сохраняется в settings.json.")
+        return 1
+
+    print("3г. Регрессионная проверка новых настроек: пресеты, сброс, пауза, поиск...")
+    if tuple(QUALITY_PRESET_ORDER) != ("economy", "text", "standard", "motion", "maximum"):
+        print("ОШИБКА: порядок пресетов качества изменился:", QUALITY_PRESET_ORDER)
+        return 1
+    if set(QUALITY_PRESETS.keys()) != set(QUALITY_PRESET_ORDER):
+        print("ОШИБКА: ключи QUALITY_PRESETS не совпадают с QUALITY_PRESET_ORDER.")
+        return 1
+    from screen_recorder.shared import minimum_quality_bitrate_mbps
+
+    expected_quality = {"economy": (30, 8), "text": (30, 12), "standard": (60, 16),
+                        "motion": (90, 24), "maximum": (120, 40)}
+    for key, preset in QUALITY_PRESETS.items():
+        if preset["encoder"] not in ENCODER_METHODS:
+            print("ОШИБКА: пресет ссылается на несуществующий кодер:", key, preset["encoder"])
+            return 1
+        if preset["fps"] not in {"30", "60", "90", "120"}:
+            print("ОШИБКА: неожиданный FPS пресета:", key, preset["fps"])
+            return 1
+        fps, bitrate = int(preset["fps"]), int(preset["bitrate"])
+        if (fps, bitrate) != expected_quality[key] or bitrate < minimum_quality_bitrate_mbps(fps):
+            print("ОШИБКА: параметры пресета не совпадают с карточкой или минимумом качества:", key)
+            return 1
+        if not preset["use_when"].strip():
+            print("ОШИБКА: в пресете отсутствует подсказка пользователю:", key)
+            return 1
+        if not (1 <= int(preset["bitrate"]) <= 100):
+            print("ОШИБКА: битрейт пресета вне диапазона 1–100:", key, preset["bitrate"])
+            return 1
+
+    if estimate_recording_mb_per_minute(16) != 120.0:
+        print("ОШИБКА: оценка размера минуты записи неверна:", estimate_recording_mb_per_minute(16))
+        return 1
+    if estimate_recording_mb_per_minute("мусор") is not None or estimate_recording_mb_per_minute(0) is not None:
+        print("ОШИБКА: оценка размера не отбрасывает неверный битрейт.")
+        return 1
+    if format_free_disk_summary("Z:\\папка_которой_точно_нет_12345") is not None:
+        print("ОШИБКА: сводка свободного места не отбрасывает нечитаемый диск.")
+        return 1
+
+    defaults = build_default_settings()
+    if defaults.get("pause_hotkey") != PAUSE_HOTKEY_DEFAULT:
+        print("ОШИБКА: пауза по умолчанию отличается от PAUSE_HOTKEY_DEFAULT.")
+        return 1
+    if int(normalize_video_bitrate_mbps(defaults.get("video_bitrate"))) != 16:
+        print("ОШИБКА: битрейт по умолчанию не нормализуется в 16:", defaults.get("video_bitrate"))
+        return 1
+    init_source = inspect.getsource(ScreenRecorderProWin11.__init__)
+    for key in defaults:
+        if f"{key}_var" not in init_source and f"self.{key} =" not in init_source:
+            print("ОШИБКА: у настройки по умолчанию нет переменной в __init__:", key)
+            return 1
+    tab_keys = set()
+    for keys in SETTINGS_TAB_VARS.values():
+        tab_keys.update(keys)
+    if not tab_keys.issubset(defaults.keys()):
+        print("ОШИБКА: сброс вкладки ссылается на настройки вне build_default_settings:", tab_keys - defaults.keys())
+        return 1
+    if "audio" not in SETTINGS_TAB_VARS or "logs" not in SETTINGS_TAB_VARS or "controls" not in SETTINGS_TAB_VARS:
+        print("ОШИБКА: потеряна таблица сброса вкладок настроек.")
+        return 1
+
+    if '"pause_hotkey"' not in settings_source:
+        print("ОШИБКА: клавиша паузы не сохраняется в settings.json.")
+        return 1
+    hotkey_register_source = inspect.getsource(ScreenRecorderProWin11.register_hotkey)
+    for marker in ("pause_hotkey_handle", "normalized_pause", "pause_conflict"):
+        if marker not in hotkey_register_source:
+            print("ОШИБКА: регистрация горячей клавиши паузы потеряла маркер:", marker)
+            return 1
+    hotkey_remove_source = inspect.getsource(ScreenRecorderProWin11._remove_registered_hotkeys)
+    if "pause_hotkey_handle" not in hotkey_remove_source:
+        print("ОШИБКА: клавиша паузы не снимается при перерегистрации.")
+        return 1
+    from screen_recorder.gui_dispatch import ACTION_METHODS
+    hotkey_process_source = inspect.getsource(ScreenRecorderProWin11.process_hotkey_actions)
+    if ACTION_METHODS.get("pause") != "handle_pause_hotkey" or "gui_dispatch.drain" not in hotkey_process_source:
+        print("ОШИБКА: действие «pause» не обрабатывается в GUI-потоке.")
+        return 1
+    ui_source = inspect.getsource(ScreenRecorderProWin11.set_settings_window_enabled)
+    if "settings_lock_banner" not in ui_source:
+        print("ОШИБКА: баннер блокировки настроек не подключён.")
+        return 1
+    if "screenshot_hotkey_combo" not in ui_source:
+        print("ОШИБКА: readonly-поле клавиши скриншота снова становится редактируемым после записи.")
+        return 1
+    search_source = inspect.getsource(ScreenRecorderProWin11._apply_settings_search)
+    if "settings_tab_builders" not in search_source:
+        print("ОШИБКА: поиск больше не достраивает неоткрытые вкладки настроек.")
+        return 1
+    styles_source = inspect.getsource(ScreenRecorderProWin11.setup_styles)
+    if "Error.TEntry" not in styles_source:
+        print("ОШИБКА: стиль Error.TEntry для валидации не объявлен.")
         return 1
 
     print("4. Регрессионная проверка выбора системного звука...")
@@ -1154,6 +1363,9 @@ def main() -> int:
     if "background_image" not in selector_source or "frozen_snapshot_before_selector_focus" not in selector_source:
         print("ОШИБКА: окно выделения не показывает кадр, сохранённый до потери фокуса.")
         return 1
+    from screen_recorder.components.capture_palette import render_tool_option_palettes
+    from screen_recorder.components import selector_events
+    selector_tool_source = selector_source + inspect.getsource(render_tool_option_palettes) + inspect.getsource(selector_events)
     for required_tool_marker in (
         '("select", "▣ Область"',
         '("draw", "✎ Рисовать"',
@@ -1168,7 +1380,7 @@ def main() -> int:
         "screenshot_toolbar_y",
         "screenshot_canvas_v3",
     ):
-        if required_tool_marker not in selector_source:
+        if required_tool_marker not in selector_tool_source:
             print("ОШИБКА: отсутствует собственный инструмент скриншота:", required_tool_marker)
             return 1
     if "AnnotationOverlay(" in selector_source:
@@ -1186,7 +1398,7 @@ def main() -> int:
         "screenshot_annotation_undone",
         "screenshot_annotations_cleared",
     ):
-        if required_event not in selector_source:
+        if required_event not in selector_tool_source:
             print("ОШИБКА: отсутствует диагностическое событие:", required_event)
             return 1
 
@@ -1199,7 +1411,10 @@ def main() -> int:
         "screenshot_toolbar_x",
         "screenshot_toolbar_y",
     ):
-        if persisted_key not in settings_source:
+        # Styles are explicitly serialized; positions use the validated
+        # shared geometry key table and the merged settings dictionary.
+        from screen_recorder.mixins.settings import GEOMETRY_KEYS
+        if persisted_key not in settings_source and persisted_key not in GEOMETRY_KEYS:
             print("ОШИБКА: параметр скриншота не сохраняется в settings.json:", persisted_key)
             return 1
 
@@ -1237,6 +1452,40 @@ def main() -> int:
         return 1
     if ScreenRecorderProWin11._is_owned_problem_log_item(Path("manual_notes.md")):
         print("ОШИБКА: пользовательский файл ошибочно разрешён для автоочистки.")
+        return 1
+
+    from screen_recorder.shared import normalize_output_format
+
+    print("3д. Регрессионная проверка нормализации выходного формата...")
+    for raw_value, expected in (
+        ("mp4", "mp4"),
+        ("MP4", "mp4"),
+        (" .mkv ", "mkv"),
+        ("mov", "mov"),
+        ("avi", "avi"),
+        ("webm", "mkv"),
+        ("gif", "mkv"),
+        ("", "mkv"),
+        (None, "mkv"),
+        ("mp5", "mkv"),
+    ):
+        actual = normalize_output_format(raw_value)
+        if actual != expected:
+            print("ОШИБКА: формат сохранения нормализован неверно:", raw_value, actual, expected)
+            return 1
+
+    print("3е. Регрессионная проверка пропуска timing-валидации без ffprobe...")
+    if not ScreenRecorderProWin11.should_skip_final_timing_validation(None, False):
+        print("ОШИБКА: отсутствие ffprobe снова блокирует публикацию готового файла.")
+        return 1
+    if ScreenRecorderProWin11.should_skip_final_timing_validation(None, True):
+        print("ОШИБКА: при наличии ffprobe пустой summary перестал быть строгой ошибкой.")
+        return 1
+    if ScreenRecorderProWin11.should_skip_final_timing_validation({"timing_health": {}}, False):
+        print("ОШИБКА: полный timing summary ошибочно пропускается при отсутствии ffprobe.")
+        return 1
+    if ScreenRecorderProWin11.should_skip_final_timing_validation({"timing_health": {}}, True):
+        print("ОШИБКА: полный timing summary ошибочно пропускается при наличии ffprobe.")
         return 1
 
     print(f"APP_BUILD: {APP_BUILD}")

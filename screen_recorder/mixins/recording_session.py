@@ -1,15 +1,43 @@
 from ..shared import *
+from ..recording_state import RecordingState
+from ..settings_model import freeze_recording_settings
 
 
 class RecordingSessionMixin:
-    def start_recording(self):
-        if self.is_recording or self.is_finalizing or getattr(self, "is_starting", False):
+    def start_recording(self, _preflight_ready=False):
+        if (not RecordingState.from_flags(self).can_start
+                or getattr(self, "capture_selection_active", False) is True
+                or getattr(self, "_screenshot_in_progress", False) is True):
             self.diagnostic_log("start_recording_ignored", {
                 "is_recording": self.is_recording,
                 "is_finalizing": self.is_finalizing,
                 "is_starting": getattr(self, "is_starting", False),
             }, level="WARN")
             return
+
+        if getattr(self, "capture_source", None) == "area" and not self._pending_region:
+            self.select_recording_area()
+            return
+
+        if not _preflight_ready:
+            self.recording_start_requested_perf = time.perf_counter()
+            if getattr(self, "_ffmpeg_ok_cache", None) is None:
+                self.start_background_preparation()
+            preflight = getattr(self, "_preflight_thread", None)
+            if preflight is not None and preflight.is_alive() is True:
+                self.is_starting = True
+                self.cancel_start_requested = False
+                self._stop_after_start_requested = False
+                request = object()
+                self._recording_preflight_request = request
+                self._recording_preflight_deadline = time.perf_counter() + 1.2
+                self.start_button.configure(state="disabled")
+                self.stop_button.configure(state="normal")
+                self.set_settings_window_enabled(False)
+                self.status_var.set("Проверяю готовность записи...")
+                self._recording_preflight_job = self.root.after(
+                    25, lambda: self.poll_recording_preflight(request))
+                return
 
         with self.recording_progress_lock:
             self._active_ffmpeg_progress_token = None
@@ -23,7 +51,9 @@ class RecordingSessionMixin:
         )
 
         self.is_starting = True
+        chosen_region = self._pending_region
         self._stop_after_start_requested = False
+        self._stop_after_transition_requested = False
         self.cancel_start_requested = False
         self.diagnostic_log("start_recording_requested", {
             "settings": self.collect_settings_snapshot(),
@@ -35,26 +65,25 @@ class RecordingSessionMixin:
             # панели не отправил второй старт, пока идёт подготовка.
             try:
                 self.start_button.configure(state="disabled")
-                self.pause_button.configure(state="disabled", text="⏸ Пауза")
+                self.set_pause_button("disabled", "⏸ Пауза")
                 self.stop_button.configure(state="disabled")
                 self.status_var.set("Запускаю запись...")
+                self.rec_indicator_var.set("Запуск")
+                self.set_settings_window_enabled(False)
                 if self.annotation_overlay:
                     self.annotation_overlay.update_record_controls()
                 self.root.update_idletasks()
             except Exception:
                 pass
 
-            # Фикс задержки старта: момент клика запоминаем сразу.
-            # Раньше фактическая DXcam-запись начиналась только после подготовки
-            # папок, логов, FFmpeg и проверки процесса — из-за этого начало видео
-            # появлялось чуть позже клика.
-            self.recording_start_requested_perf = time.perf_counter()
+            # Момент клика запоминаем сразу: до подготовки папок, логов и FFmpeg
+            # проходит заметное время, а задержка старта измеряется именно от
+            # клика пользователя.
+            # Сохраняем исходный клик, включая ожидание фонового preflight.
             self.recording_stop_requested_perf = None
 
-            # Разовая область: если запись запущена кнопкой «Область» — пишем её,
-            # иначе (обычная «Запись», хоткей, кнопка окна) — весь экран.
-            self.capture_region = self._pending_region
-            self._pending_region = None
+            # Подтверждённая область используется для одной успешной записи.
+            # Выбор применяется ниже, после предварительных проверок.
 
             if not self.check_ffmpeg():
                 try:
@@ -64,12 +93,30 @@ class RecordingSessionMixin:
                     pass
                 return
 
-            self.wait_for_preflight_caches(timeout=1.2)
+            # Без ffprobe запись возможна (validate_media_file умеет проверять
+            # файл через FFmpeg), но итоговая проверка тайминга будет пропущена.
+            # Предупреждаем заранее, а не в момент сохранения.
+            if not self.get_ffprobe_path():
+                self.diagnostic_log("ffprobe_missing_warning", {
+                    "recording_session_id": getattr(self, "recording_session_id", None),
+                    "note_for_ai": (
+                        "ffprobe не найден рядом с ffmpeg и в PATH. Запись сохранится, "
+                        "но итоговая проверка тайминга/PTS будет пропущена с WARN."
+                    ),
+                }, level="WARN")
+                try:
+                    self.status_var.set(
+                        "FFprobe не найден: запись сохранится, но проверка тайминга будет пропущена."
+                    )
+                except Exception:
+                    pass
+
+            # Ожидание preflight уже прошло через after(), с обработкой кликов.
 
             if not self.check_disk_space_or_warn():
                 try:
                     self.start_button.configure(state="normal")
-                    self.status_var.set("Запись отменена: мало места на диске.")
+                    self.status_var.set("Запись отменена. Проверьте папку сохранения и свободное место.")
                 except Exception:
                     pass
                 return
@@ -112,8 +159,15 @@ class RecordingSessionMixin:
                 except Exception:
                     pass
                 return
+            # Разовая область применяется только после успешного preflight:
+            # если старт отменят (нет FFmpeg, мало места, ошибка звука),
+            # выбранная область не должна «сгорать» без возможности повторить
+            # запуск той же кнопкой «Область».
+            self.capture_region = self._pending_region
+            self._pending_region = None
+
             self.save_settings()
-            self.recording_session_id = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+            self.recording_session_id = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")[:-3]
             try:
                 LOGS_DIR.mkdir(parents=True, exist_ok=True)
                 TEMP_RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -136,6 +190,7 @@ class RecordingSessionMixin:
             self.segment_index = 0
             self.recorded_seconds = 0.0
             self.recorded_wall_seconds = 0.0
+            self._media_counter_has_wall_fallback = False
             self.recording_requested_fps = None
             self.recording_effective_fps = None
             self.recording_refresh_hz = None
@@ -191,11 +246,11 @@ class RecordingSessionMixin:
             self.last_video_timing_summary = None
             self.last_frame_content_analysis = None
             self.last_ai_smoothness_report = None
-            self.recording_settings_snapshot = self.collect_settings_snapshot()
+            self.recording_settings_snapshot = freeze_recording_settings(self.collect_settings_snapshot())
             try:
-                self.recording_output_folder_snapshot = str(self.output_folder.get().strip() or os.getcwd())
+                self.recording_output_folder_snapshot = str(resolve_recording_output_folder(self.output_folder.get()))
             except Exception:
-                self.recording_output_folder_snapshot = str(os.getcwd())
+                self.recording_output_folder_snapshot = None
             self._last_gpu_sample_perf = 0.0
             self.write_ai_problem_summary(outcome="Запись подготовлена; ожидается первый кадр FFmpeg.")
             self.output_path = None
@@ -209,6 +264,7 @@ class RecordingSessionMixin:
 
             # Во время записи отключаем аудио-индикаторы: они сами запускали FFmpeg
             # и могли создавать рывки, конкурируя с основным процессом записи.
+            self.hide_recorder_for_capture()
             self.stop_audio_meters(join_timeout=0.02)
 
             # Обратный отсчёт 3-2-1: маскирует неизбежный cold-start ddagrab/аудио,
@@ -266,7 +322,7 @@ class RecordingSessionMixin:
                 self.start_audio_meters()
                 try:
                     self.start_button.configure(state="normal")
-                    self.pause_button.configure(state="disabled", text="⏸ Пауза")
+                    self.set_pause_button("disabled", "⏸ Пауза")
                     self.stop_button.configure(state="disabled")
                     if self.annotation_overlay:
                         self.annotation_overlay.update_record_controls()
@@ -285,16 +341,24 @@ class RecordingSessionMixin:
                 self.show_annotation_overlay(open_toolbar=True)
 
             self.start_button.configure(state="disabled")
-            self.pause_button.configure(state="normal", text="⏸ Пауза")
+            self.set_pause_button("normal", "⏸ Пауза")
             self.stop_button.configure(state="normal")
             self.set_settings_window_enabled(False)
             self.set_rec_state("recording")
-            self.status_var.set("Идёт запись. Плавающая панель остаётся на экране; наведи на индикатор ●, чтобы открыть кнопки и карандаши.")
+            self.status_var.set("Идёт запись. Пауза и остановка доступны на плавающей панели.")
             self.schedule_auto_stop()
             self.start_keys_overlay()
             # Cursor overlay уже запущен до FFmpeg, чтобы он был в первом кадре.
         finally:
             self.is_starting = False
+            if not self.is_recording and not self.is_finalizing and not self.cancel_start_requested:
+                self._pending_region = chosen_region
+                self.set_settings_window_enabled(True)
+                self.set_rec_state("ready")
+                self.restore_recorder_after_capture()
+            if chosen_region and self.is_recording and not self.cancel_start_requested:
+                self.capture_source = "monitor"
+            self.refresh_recording_source()
             stop_after_start = getattr(self, "_stop_after_start_requested", False)
             self._stop_after_start_requested = False
             if stop_after_start and self.is_recording and not self.is_finalizing:
@@ -309,6 +373,33 @@ class RecordingSessionMixin:
                     self.annotation_overlay.update_record_controls()
             except Exception:
                 pass
+
+    def poll_recording_preflight(self, request):
+        if getattr(self, "_recording_preflight_request", None) is not request:
+            return
+        self._recording_preflight_job = None
+        if (self.cancel_start_requested or self._stop_after_start_requested
+                or not self.running or getattr(self, "_exiting", False)):
+            self._recording_preflight_request = None
+            self.is_starting = False
+            self._stop_after_start_requested = False
+            if self.cancel_start_requested:
+                self.root.after_idle(self.exit_app)
+            elif self.running and not self._exiting:
+                self.start_button.configure(state="normal")
+                self.stop_button.configure(state="disabled")
+                self.set_settings_window_enabled(True)
+                self.status_var.set("Запуск записи отменён.")
+            return
+        preflight = getattr(self, "_preflight_thread", None)
+        if (preflight is not None and preflight.is_alive()
+                and time.perf_counter() < self._recording_preflight_deadline):
+            self._recording_preflight_job = self.root.after(
+                25, lambda: self.poll_recording_preflight(request))
+            return
+        self._recording_preflight_request = None
+        self.is_starting = False
+        self.start_recording(_preflight_ready=True)
 
     def start_new_segment(self):
         self.segment_index += 1
@@ -523,14 +614,16 @@ class RecordingSessionMixin:
             )
 
             # Если команда неправильная, FFmpeg падает сразу. Ждём короткое окно,
-            # но НЕ морозим GUI: качаем Tk-цикл и выходим раньше, если процесс уже
-            # упал. Кнопки на старте уже disabled, повторного клика не будет.
-            # ponytail: окно ~0.35с; если понадобится полностью неблокирующий старт —
-            # вынести start_new_segment в daemon-поток по образцу _stop_recording_worker.
+            # но НЕ морозим GUI: качаем только перерисовку Tk и выходим раньше,
+            # если процесс уже упал. Кнопки на старте уже disabled, повторного
+            # клика не будет.
+            # ВАЖНО: не root.update() — реентрантный update() внутри обработчика
+            # кнопки повторно обрабатывает клики/таймеры и создавал вложенные
+            # срабатывания и «неживые» кнопки. update_idletasks() достаточно.
             deadline = time.perf_counter() + 0.35
             while time.perf_counter() < deadline and process.poll() is None:
                 try:
-                    self.root.update()
+                    self.root.update_idletasks()
                 except Exception:
                     pass
                 time.sleep(0.02)

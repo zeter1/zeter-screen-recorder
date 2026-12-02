@@ -96,7 +96,7 @@ class RecordingBoundaries(unittest.TestCase):
                     app.log_video_timing_summary = lambda *args, **kwargs: summary
                     destination = app.output_path
                     destination.write_bytes(b"previous recording")
-                    app._stop_recording_worker(False)
+                    fixture.run_worker()
                     self.assertFalse(app.finished[0], app.finished)
                     self.assertEqual(destination.read_bytes(), b"previous recording")
                     self.assertTrue(app.segments[0].exists())

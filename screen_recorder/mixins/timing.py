@@ -641,6 +641,18 @@ class TimingMixin:
             self.log_exception("log_video_timing_summary", exc)
             return None
 
+    @staticmethod
+    def should_skip_final_timing_validation(timing_summary, ffprobe_available):
+        """True, когда проверку тайминга нечем выполнить, а не когда найдено повреждение.
+
+        ``timing_summary is None`` означает «проверить не удалось»: либо ffprobe
+        отсутствует, либо проверка сама упала. Отсутствие ffprobe не должно
+        блокировать публикацию уже собранного и проверенного через FFmpeg файла,
+        поэтому в этом случае валидация пропускается с WARN. Если ffprobe есть,
+        а summary всё равно None — поведение остаётся строгим.
+        """
+        return timing_summary is None and not bool(ffprobe_available)
+
     def validate_final_timing_summary(self, summary):
         """Не помечает запись успешной при сломанных FPS, PTS/DTS или звуке."""
         try:

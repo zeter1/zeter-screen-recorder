@@ -3,33 +3,27 @@ from ..shared import *
 
 class TimerStateMixin:
     def set_rec_state(self, state):
+        # Состояние записи видно по таймеру и подписи хода записи в главном окне,
+        # а на плавающей панели — по индикатору. Отдельного бейджа в шапке нет.
         if state == "recording":
-            self.rec_indicator_var.set("● REC")
-            self.rec_label.configure(style="Red.TLabel")
+            self.rec_indicator_var.set("● Запись")
         elif state == "paused":
-            self.rec_indicator_var.set("⏸ PAUSE")
-            self.rec_label.configure(style="Yellow.TLabel")
+            self.rec_indicator_var.set("⏸ Пауза")
         elif state == "saving":
-            self.rec_indicator_var.set("● SAVE")
-            self.rec_label.configure(style="Yellow.TLabel")
+            self.rec_indicator_var.set("Сохраняю видео")
         else:
-            self.rec_indicator_var.set("● READY")
-            self.rec_label.configure(style="Green.TLabel")
+            self.rec_indicator_var.set("● Готово к записи")
 
     def update_timer(self):
-        # Таймер показывает длительность медиатаймлайна, которая попадёт в файл.
-        # FFmpeg progress обновляется каждые ~0.5 сек; до первой строки используем
-        # wall-clock fallback, чтобы таймер не стоял на нуле при старте.
-        seconds = float(self.recorded_seconds or 0.0)
+        # До первого подтверждённого progress не подставляем wall clock:
+        # при задержке запуска FFmpeg это приводило к скачку таймера назад.
+        active = self.is_recording or getattr(self, "is_finalizing", False)
+        seconds = float(self.recorded_seconds or 0.0) if active else 0.0
         if self.is_recording and not self.is_paused and self.segment_started_at is not None:
             try:
-                current_media = float(self.current_segment_media_seconds or 0.0)
-            except Exception:
-                current_media = 0.0
-            if current_media > 0.0:
-                seconds += current_media
-            else:
-                seconds += max(0.0, time.perf_counter() - self.segment_started_at)
+                seconds += max(0.0, float(self.current_segment_media_seconds or 0.0))
+            except (TypeError, ValueError):
+                pass
 
         total = int(seconds)
         hours = total // 3600

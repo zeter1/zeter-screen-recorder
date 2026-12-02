@@ -1,5 +1,26 @@
 # 02. Карта кода и архитектура
 
+## Автоматический индекс
+
+v63: history_scan.py (disk worker), frame_analysis.py (pure cadence), components/capture_palette.py (Tk-only), packaging_gui_smoke.py (изолированный smoke). [EXCEPTION_MAP](generated/EXCEPTION_MAP.md) — статическая triage-карта except/pass.
+
+В v62 добавлены history_repository, settings_model, process_contracts, diagnostic_analysis, diagnostic_views, diagnostic_reports, region_geometry и hotkey_rules. Старые методы остаются в фасадах. Используй [AI_TASK_ROUTER](AI_TASK_ROUTER.md) и [generated/CODE_MAP.md](generated/CODE_MAP.md).
+
+[generated/CODE_MAP.md](generated/CODE_MAP.md) и source_index.json содержат актуальные сигнатуры, строки, нормализованные UTF-8/LF хеши, прямые self-вызовы и MRO. Генератор не импортирует приложение. Ограничения AST описаны в индексе; динамические вызовы проверяй вручную.
+Новые чистые модули: source_inventory.py (runtime inventory), media_export.py (VideoMetadata/trim command), diagnostic_rules.py (классификация нагрузки и движения). Публичные mixin-методы остаются совместимыми.
+
+## Разделение GUI v61
+
+| Facade | Выделенный модуль | Назначение |
+|---|---|---|
+| ui.py / UiMixin | ui_recordings.py / RecordingsUiMixin | История, карточка результата, действия с файлами |
+| ui.py / UiMixin | ui_settings.py / SettingsUiMixin | Страница настроек, поиск, профили, формы |
+| instant_buffer.py / InstantBufferMixin | capture_region_ui.py / CaptureRegionUiMixin | Выбор области и нормализация координат |
+| instant_buffer.py / InstantBufferMixin | capture_overlays.py / CaptureOverlaysMixin | Оверлеи клавиш и курсора |
+| recording_control.py | recording_state.py | Неизменяемый снимок флагов и guards паузы |
+
+Сохранены фасады, сигнатуры и имена всех перенесённых методов; 91 тело метода совпало по AST. MRO в generated index теперь вычисляется C3 для именованных классов проекта, а не только по прямым базам. Новые классы не имеют собственного конструктора. При изменении истории записи мокать RECENT_RECORDINGS_PATH в ui_recordings, не в ui.
+
 ## Общая схема
 
 Главный класс собирается через множественное наследование:
@@ -51,7 +72,7 @@ rg "self\.имя_поля" screen_recorder
 
 | Файл | Ответственность |
 |---|---|
-| `Screen Recorder Pro.py` | Совместимый launcher. Не удалять. |
+| `ZeTer Screen Recorder.py` | Совместимый launcher. Не удалять. |
 | `main.py` | Single instance, Tk root, mainloop, аварийное завершение процессов. |
 | `verify_project.py` | Автоматическая компиляция, импорт и регрессионные проверки. |
 | `requirements.txt` | Python-зависимости. |
@@ -127,7 +148,9 @@ rg "self\.имя_поля" screen_recorder
 
 | Модуль | Основные задачи и методы |
 |---|---|
-| `ui.py` | Главное окно, вкладки настроек, элементы управления. |
+| `ui.py` | Главное окно, элементы управления и фасад UI. |
+| `ui_settings.py` | Страница настроек, поиск и формы. |
+| `ui_recordings.py` | История и карточка записей. |
 | `file_tools.py` | Открытие файлов/папок, GIF, обрезка, ffprobe duration. |
 | `settings.py` | Чтение, миграция, backup и атомарное сохранение настроек. |
 | `webcam_devices.py` | Поиск и выбор DirectShow-вебкамер. |
@@ -135,7 +158,9 @@ rg "self\.имя_поля" screen_recorder
 | `processes.py` | Managed subprocess, watchdog, завершение дерева процессов. |
 | `problem_logs.py` | Логи запуска и сессии, файлы 00–15, traceback. |
 | `ffmpeg_support.py` | Проверка FFmpeg, кодеров, фильтров, backend и temp root. |
-| `instant_buffer.py` | Фоновая подготовка, выбор области и отдельная Canvas-панель пометок скриншота. |
+| `instant_buffer.py` | Фоновая подготовка, буфер DXcam, место на диске и отсчёт. |
+| `capture_region_ui.py` | Выбор области и Canvas-панель пометок скриншота. |
+| `capture_overlays.py` | Оверлеи клавиш и курсора. |
 | `recording_session.py` | `start_recording`, старт сегмента, запуск FFmpeg. |
 | `segment_audio.py` | Источники аудио, CoreAudio fallback, mux и A/V alignment. |
 | `capture_commands.py` | Геометрия, ddagrab, crop, FPS, фильтры, кодеры, команды. |
@@ -158,18 +183,18 @@ rg "self\.имя_поля" screen_recorder
 | Ошибка старта FFmpeg | `recording_session.py` | `ffmpeg_support.py`, `processes.py`, `problem_logs.py` |
 | Пауза/стоп/сохранение | `recording_control.py` | `finalize.py`, `segment_audio.py` |
 | Нет системного звука | `audio_devices.py`, `segment_audio.py` | `audio_loopback.py`, `ffmpeg_support.py` |
-| Ошибка в настройках | `settings.py` | `ui.py`, `shared.py` |
+| Ошибка в настройках | `settings.py` | `ui_settings.py`, `ui.py`, `shared.py` |
 | Зависает интерфейс | профильный UI/mixin | `processes.py`, `app.py` |
 | Остаётся ffmpeg.exe | `processes.py`, `lifecycle.py` | `main.py`, `recording_control.py` |
 | Плохие/неполные логи | `problem_logs.py` | `smoothness_diagnostics.py`, `timing.py` |
 | Трей/автозапуск | `tray_startup.py` | `main.py`, `shared.py` |
-| Скриншот | `screenshots_hotkeys.py` | `instant_buffer.py`, `tray_startup.py` |
+| Скриншот | `screenshots_hotkeys.py` | `capture_region_ui.py`, `tray_startup.py` |
 
 ## Известный архитектурный долг
 
 - `shared.py` импортируется через wildcard почти всеми mixin-файлами.
 - Главный объект содержит большое общее состояние.
 - Некоторые зависимости между mixin не выражены типами или интерфейсами.
-- Полного набора unit-тестов пока нет; основной gate — `verify_project.py` плюс Windows smoke test.
+- Полный автоматический gate — `scripts/check_project.py --full`; аппаратный smoke test отдельно. См. [матрицу](TEST_MATRIX.md).
 
 Не исправляй весь архитектурный долг во время локальной функциональной задачи.

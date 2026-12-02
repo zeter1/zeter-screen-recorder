@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "baseline": "2026-12-01-fault-paths-v67",
+  "protected_ast_sha256": {
+    "screen_recorder/mixins/capture_commands.py": "a1b72a4651b559286d05086959bc655a2d065a03c28a2d45ed0712d6a7a58c00",
+    "screen_recorder/mixins/recording_session.py": "c426d2d74aa01c95b373fccc672c98d6229d4a7b5c117d75a41b8da0d3059d52",
+    "screen_recorder/mixins/timing.py": "360eed05047a16dd8f2b668c00d4929718b1f82602e3764537df1f81d539c116",
+    "screen_recorder/components/audio_loopback.py": "e535608325cf1eaadecb3b2d77da4df75dcd5a7d222161b94596e132ab67a6dc"
+  },
+  "app_direct_mixin_order": [
+    "UiMixin",
+    "FileToolsMixin",
+    "SettingsMixin",
+    "WebcamDevicesMixin",
+    "AudioDevicesMixin",
+    "ProcessMixin",
+    "ProblemLogsMixin",
+    "FfmpegSupportMixin",
+    "InstantBufferMixin",
+    "RecordingSessionMixin",
+    "SegmentAudioMixin",
+    "CaptureCommandsMixin",
+    "DxcamCaptureMixin",
+    "RecordingControlMixin",
+    "TimingMixin",
+    "SmoothnessDiagnosticsMixin",
+    "FinalizeMixin",
+    "OverlayControlsMixin",
+    "TimerStateMixin",
+    "ScreenshotsHotkeysMixin",
+    "TrayStartupMixin",
+    "LifecycleMixin"
+  ],
+  "required_literals": {
+    "screen_recorder/shared.py": {
+      "DXCAM_CAPTURE_ENABLED": false
+    }
+  },
+  "pure_service_imports": {
+    "screen_recorder/gui_dispatch.py": [
+      "dataclasses",
+      "queue"
+    ],
+    "screen_recorder/hotkey_rules.py": [
+      "re",
+      "collections"
+    ],
+    "screen_recorder/recording_state.py": [
+      "dataclasses",
+      "enum",
+      "typing"
+    ],
+    "screen_recorder/process_contracts.py": [
+      "typing"
+    ],
+    "screen_recorder/background_jobs.py": [
+      "queue",
+      "threading",
+      ".gui_dispatch"
+    ],
+    "screen_recorder/hotkey_lifecycle.py": [
+      ".gui_dispatch"
+    ]
+  },
+  "dispatch_module": "screen_recorder/gui_dispatch.py",
+  "dispatch_tables": {
+    "ACTION_METHODS": 10,
+    "RESULT_METHODS": 8
+  }
+}

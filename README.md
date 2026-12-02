@@ -1,8 +1,8 @@
 **Язык / Language:** **Русский** · [English](README_EN.md)
 
-# Screen Recorder Pro
+# ZeTer Screen Recorder
 
-**Screen Recorder Pro** — продвинутая программа для записи экрана и создания скриншотов в Windows. Проект написан на Python и использует FFmpeg, Desktop Duplication, NVENC, захват системного звука, глобальные горячие клавиши и отдельную диагностическую систему.
+**ZeTer Screen Recorder** — продвинутая программа для записи экрана и создания скриншотов в Windows. Проект написан на Python и использует FFmpeg, Desktop Duplication, NVENC, захват системного звука, глобальные горячие клавиши и отдельную диагностическую систему.
 
 Приложение рассчитано на стабильную длительную запись: умеет контролировать дочерние процессы FFmpeg, восстанавливаться после части ошибок, работать с несколькими источниками аудио и сохранять полезную диагностику, если что-то пошло не так.
 
@@ -12,15 +12,25 @@
 
 Готовая программа записывает экран с микрофоном/системным звуком и создаёт скриншоты.
 
-1. Откройте [GitHub Releases](https://github.com/zeter1/Screen-Recorder-Pro/releases) и разверните **Assets** у выбранной сборки.
-2. Скачайте и запустите `Screen-Recorder-Pro.exe`.
+1. Откройте [GitHub Releases](https://github.com/zeter1/zeter-screen-recorder/releases) и разверните **Assets** у выбранной сборки.
+2. Скачайте и запустите `ZeTer-Screen-Recorder.exe`.
 3. Выберите область или монитор, звук и папку сохранения, затем начните запись.
 
 Python, FFmpeg/ffprobe и Python-зависимости включены в EXE. Для NVIDIA NVENC нужна совместимая видеокарта NVIDIA; также предусмотрено программное CPU-кодирование. Перед важной записью проверьте короткий ролик с выбранными источниками звука.
 
-GitHub Actions собирает EXE через PyInstaller и запускает регрессионные проверки и headless smoke-test собранной программы. Рядом опубликован `Screen-Recorder-Pro.sha256.txt`. Headless-проверка не подтверждает захват конкретного экрана/устройства, плавность или синхронизацию звука.
+GitHub Actions собирает EXE через PyInstaller и запускает регрессионные проверки и headless smoke-test собранной программы. Рядом опубликован `ZeTer-Screen-Recorder.sha256.txt`. Headless-проверка не подтверждает захват конкретного экрана/устройства, плавность или синхронизацию звука.
 
 > Пока EXE не подписан коммерческим code-signing сертификатом, Windows SmartScreen может показать предупреждение для нового/редко скачиваемого файла.
+
+## Скриншоты
+
+| Запись экрана | Последние записи |
+| --- | --- |
+| [![Запись экрана](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png) | [![Последние записи](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png) |
+
+| Настройки | О программе |
+| --- | --- |
+| [![Настройки](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png) | [![О программе](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png) |
 
 ## Что демонстрирует проект
 
@@ -62,8 +72,8 @@ GitHub Actions собирает EXE через PyInstaller и запускает
 ### 3. Скачайте проект
 
 ```bash
-git clone https://github.com/zeter1/Screen-Recorder-Pro.git
-cd Screen-Recorder-Pro
+git clone https://github.com/zeter1/zeter-screen-recorder.git
+cd zeter-screen-recorder
 ```
 
 ### 4. Установите зависимости
@@ -75,7 +85,7 @@ python -m pip install -r requirements.txt
 ## Запуск из исходников
 
 ```powershell
-python "Screen Recorder Pro.py"
+python "ZeTer Screen Recorder.py"
 ```
 
 или:
@@ -110,7 +120,7 @@ Desktop Duplication / ddagrab
 
 ```text
 main.py
-Screen Recorder Pro.py
+ZeTer Screen Recorder.py
 verify_project.py
 verify_capture_recovery.py
 verify_save_safety.py

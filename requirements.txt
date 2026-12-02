@@ -5,3 +5,4 @@ keyboard
 pystray
 dxcam
 opencv-python
+pywin32==311; sys_platform == "win32"

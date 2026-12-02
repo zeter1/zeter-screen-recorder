@@ -1,4 +1,8 @@
 from ..shared import *
+from .. import diagnostic_reports
+from .. import diagnostic_views
+from .. import diagnostic_analysis
+from .. import diagnostic_rules
 
 
 class SmoothnessDiagnosticsMixin:
@@ -1078,90 +1082,11 @@ class SmoothnessDiagnosticsMixin:
 
     @staticmethod
     def summarize_resource_pressure(values, threshold=95.0):
-        """Отличает единичный пик от устойчивой перегрузки по последовательным samples."""
-        numeric_values = []
-        for value in values or []:
-            try:
-                numeric_values.append(float(value))
-            except Exception:
-                continue
-        if not numeric_values:
-            return {"status": "no_samples", "threshold_percent": float(threshold), "sample_count": 0}
-        high_flags = [value >= float(threshold) for value in numeric_values]
-        high_count = sum(1 for flag in high_flags if flag)
-        longest_run = 0
-        current_run = 0
-        for flag in high_flags:
-            if flag:
-                current_run += 1
-                longest_run = max(longest_run, current_run)
-            else:
-                current_run = 0
-        high_percent = 100.0 * high_count / len(numeric_values)
-        if high_count >= 3 and (high_percent >= 50.0 or longest_run >= 5):
-            status = "sustained_saturation"
-        elif high_count:
-            status = "brief_or_intermittent_peak"
-        else:
-            status = "normal"
-        return {
-            "status": status,
-            "threshold_percent": float(threshold),
-            "sample_count": len(numeric_values),
-            "samples_at_or_above_threshold": high_count,
-            "sample_percent_at_or_above_threshold": round(high_percent, 3),
-            "longest_consecutive_run_samples": longest_run,
-            "minimum_percent": min(numeric_values),
-            "maximum_percent": max(numeric_values),
-            "median_percent": statistics.median(numeric_values),
-        }
+        return diagnostic_rules.summarize_resource_pressure(values, threshold)
 
     @staticmethod
     def summarize_visual_diagnostic_coverage(frame_content_analysis):
-        """Показывает, достаточно ли движения в тесте для вывода о визуальной плавности."""
-        analysis = frame_content_analysis or {}
-        cadence = analysis.get("moving_content_cadence_analysis") or {}
-        analysis_status = str(analysis.get("status") or "unknown")
-        try:
-            analyzed_frames = int(analysis.get("analyzed_frame_count") or 0)
-        except Exception:
-            analyzed_frames = 0
-        try:
-            moving_windows = int(cadence.get("moving_window_count") or 0)
-        except Exception:
-            moving_windows = 0
-        if analysis_status != "ok":
-            status = "visual_analysis_unavailable"
-            recommendation = "Проверить status/error анализа 09 и повторить тест после устранения причины."
-            can_assess = False
-        elif analyzed_frames < 2:
-            status = "insufficient_frames"
-            recommendation = "Записать более длинный ролик, чтобы анализ получил достаточно кадров."
-            can_assess = False
-        elif moving_windows == 0:
-            status = "insufficient_continuous_motion"
-            recommendation = (
-                "Для проверки плавности записать 30–60 секунд непрерывной прокрутки или движения, "
-                "не закрывая и не останавливая движение порциями."
-            )
-            can_assess = False
-        elif moving_windows < 3:
-            status = "limited_motion_evidence"
-            recommendation = "Повторить тест с более длинным непрерывным движением для уверенного вывода."
-            can_assess = False
-        else:
-            status = "motion_evidence_available"
-            recommendation = "Сопоставить moving windows с 07/08 и ручным просмотром файла."
-            can_assess = True
-        return {
-            "status": status,
-            "analysis_status": analysis_status,
-            "analyzed_frame_count": analyzed_frames,
-            "moving_window_count": moving_windows,
-            "can_assess_visual_smoothness": can_assess,
-            "manual_motion_test_recommended": not can_assess,
-            "recommendation": recommendation,
-        }
+        return diagnostic_rules.summarize_visual_diagnostic_coverage(frame_content_analysis)
 
     def summarize_performance_samples(self):
         with self.recording_performance_lock:
@@ -1363,35 +1288,7 @@ class SmoothnessDiagnosticsMixin:
 
     @staticmethod
     def classify_visual_motion_window(update_indexes, transition_count, fps):
-        """Отделяет непрерывное движение от прокрутки/анимации отдельными порциями."""
-        try:
-            count = max(1, int(transition_count))
-            fps_value = max(1.0, float(fps))
-            indexes = sorted({int(value) for value in (update_indexes or []) if 0 <= int(value) < count})
-        except (TypeError, ValueError):
-            indexes = []
-            count = max(1, int(transition_count or 1))
-            fps_value = 60.0
-        motion_fraction = len(indexes) / count
-        update_gaps = [right - left for left, right in zip(indexes, indexes[1:])]
-        max_gap = max(update_gaps) if update_gaps else None
-        pause_threshold = max(4, int(round(fps_value * 0.08)))
-        if motion_fraction < 0.08:
-            classification = "mostly_static"
-        elif max_gap is not None and max_gap >= pause_threshold:
-            classification = "bursty_or_interrupted_motion"
-        elif motion_fraction >= 0.75:
-            classification = "continuous_motion"
-        else:
-            classification = "stepwise_motion_source_fps_unknown"
-        return {
-            "motion_pattern_classification": classification,
-            "motion_transition_fraction": round(motion_fraction, 6),
-            "max_gap_between_visual_updates_frames": max_gap,
-            "burst_pause_threshold_frames": pause_threshold,
-            "strong_continuous_motion_context": classification == "continuous_motion",
-            "requires_technical_correlation_for_recording_fault": classification != "continuous_motion",
-        }
+        return diagnostic_rules.classify_visual_motion_window(update_indexes, transition_count, fps)
 
     def analyze_visual_frame_cadence(
         self,
@@ -1411,664 +1308,15 @@ class SmoothnessDiagnosticsMixin:
         160x90, а Python считает среднюю абсолютную разницу пикселей. Анализ запускается
         только после сохранения файла, в фоне, и отменяется при старте новой записи.
         """
-        result = {
-            "status": "not_run",
-            "path": str(path),
-            "method": "decoded 160x90 grayscale frame-to-frame mean absolute difference",
-            "max_frames": int(max_frames),
-            "thresholds": {
-                "exact_duplicate_mean_abs_diff_luma": 0.02,
-                "near_duplicate_mean_abs_diff_luma": 0.75,
-                "long_run_min_duration_seconds": 0.25,
-            },
-            "important_limitation": (
-                "Почти одинаковые кадры нормальны на статичном экране, при паузе пользователя и при "
-                "контенте с FPS ниже частоты записи. Даже серия между участками движения считается "
-                "только статичным интервалом для ручной проверки, а не доказанным рывком. Технической "
-                "аномалией она становится лишь при совпадении с dup/drop, progress stall, ошибкой PTS "
-                "или подтверждённой перегрузкой системы."
-            ),
-        }
-        process = None
-        try:
-            path = Path(path)
-            if not path.exists():
-                result.update({"status": "file_missing"})
-                return result
-
-            width, height = 160, 90
-            frame_size = width * height
-            cmd = [
-                self.ffmpeg_path,
-                "-hide_banner",
-                "-loglevel", "error",
-                "-i", str(path),
-                "-map", "0:v:0",
-                "-vf", f"scale={width}:{height}:flags=fast_bilinear,format=gray",
-                "-frames:v", str(int(max_frames)),
-                "-fps_mode", "passthrough",
-                "-f", "rawvideo",
-                "pipe:1",
-            ]
-            process = self.start_managed_process(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                creationflags=self.creation_flags(),
-            )
-
-            target_fps = float(effective_fps or self.recording_effective_fps or 0) or None
-            if not target_fps:
-                try:
-                    target_fps = float(
-                        (((timing_summary or self.last_video_timing_summary or {}).get("reported_avg_frame_rate"))) or 0
-                    ) or None
-                except Exception:
-                    target_fps = None
-            fps_for_time = target_fps or 60.0
-            exact_threshold = 0.02
-            near_threshold = 0.75
-            long_run_min_frames = max(6, int(round(fps_for_time * 0.25)))
-
-            frame_count = 0
-            previous = None
-            difference_values = []
-            exact_transition_count = 0
-            near_transition_count = 0
-            runs = []
-            current_run_start = None
-            current_run_diffs = []
-            timeline = []
-
-            while frame_count < int(max_frames):
-                if cancel_event is not None and cancel_event.is_set():
-                    result.update({
-                        "status": "cancelled",
-                        "cancel_reason": "new_recording_or_application_exit",
-                        "analyzed_frame_count": frame_count,
-                    })
-                    break
-                raw = process.stdout.read(frame_size)
-                if not raw:
-                    break
-                if len(raw) < frame_size:
-                    # Неполный хвост rawvideo не является кадром.
-                    break
-                if previous is not None:
-                    if NUMPY_AVAILABLE and np is not None:
-                        prev_arr = np.frombuffer(previous, dtype=np.uint8).astype(np.int16)
-                        cur_arr = np.frombuffer(raw, dtype=np.uint8).astype(np.int16)
-                        diff_arr = np.abs(cur_arr - prev_arr)
-                        mean_abs_diff = float(diff_arr.mean())
-                        max_abs_diff = int(diff_arr.max())
-                        changed_pixel_percent = float((diff_arr >= 3).mean() * 100.0)
-                    else:
-                        total = 0
-                        max_abs_diff = 0
-                        changed = 0
-                        for left, right in zip(previous, raw):
-                            delta = abs(left - right)
-                            total += delta
-                            if delta > max_abs_diff:
-                                max_abs_diff = delta
-                            if delta >= 3:
-                                changed += 1
-                        mean_abs_diff = total / float(frame_size)
-                        changed_pixel_percent = changed / float(frame_size) * 100.0
-
-                    difference_values.append(mean_abs_diff)
-                    is_exact = mean_abs_diff <= exact_threshold
-                    is_near = mean_abs_diff <= near_threshold
-                    if is_exact:
-                        exact_transition_count += 1
-                    if is_near:
-                        near_transition_count += 1
-                        if current_run_start is None:
-                            # Серия включает предыдущий кадр и текущий.
-                            current_run_start = frame_count - 1
-                            current_run_diffs = []
-                        current_run_diffs.append(mean_abs_diff)
-                    elif current_run_start is not None:
-                        run_end = frame_count - 1
-                        run_frames = run_end - current_run_start + 1
-                        runs.append({
-                            "start_frame_index": current_run_start,
-                            "end_frame_index": run_end,
-                            "run_frame_count": run_frames,
-                            "near_duplicate_transitions": run_frames - 1,
-                            "start_seconds_estimated": round(current_run_start / fps_for_time, 6),
-                            "end_seconds_estimated": round((run_end + 1) / fps_for_time, 6),
-                            "duration_seconds_estimated": round(run_frames / fps_for_time, 6),
-                            "mean_abs_diff_luma_mean": round(statistics.fmean(current_run_diffs), 6)
-                            if current_run_diffs else None,
-                            "mean_abs_diff_luma_max": round(max(current_run_diffs), 6)
-                            if current_run_diffs else None,
-                            "exact_duplicate_like_transitions": sum(
-                                1 for value in current_run_diffs if value <= exact_threshold
-                            ),
-                            "exact_duplicate_like_ratio": round(
-                                sum(1 for value in current_run_diffs if value <= exact_threshold)
-                                / max(1, len(current_run_diffs)),
-                                6,
-                            ),
-                        })
-                        current_run_start = None
-                        current_run_diffs = []
-
-                    # Сохраняем компактный временной ряд. Раньше в лог попадал почти каждый
-                    # похожий кадр, поэтому файлы разрастались на сотни килобайт и дублировали
-                    # списки серий. Теперь близкие кадры семплируются примерно 5 раз/сек.
-                    near_sample_step = max(1, int(round(fps_for_time / 5.0)))
-                    if (
-                        frame_count <= 120
-                        or frame_count % max(1, int(fps_for_time)) == 0
-                        or (is_near and frame_count % near_sample_step == 0)
-                    ):
-                        if len(timeline) < 800:
-                            timeline.append({
-                                "frame_index": frame_count,
-                                "time_seconds_estimated": round(frame_count / fps_for_time, 6),
-                                "mean_abs_diff_luma": round(mean_abs_diff, 6),
-                                "max_abs_diff_luma": max_abs_diff,
-                                "changed_pixel_percent_ge_3": round(changed_pixel_percent, 6),
-                                "exact_duplicate_like": is_exact,
-                                "near_duplicate_like": is_near,
-                            })
-                previous = raw
-                frame_count += 1
-
-            if current_run_start is not None and frame_count > current_run_start:
-                run_end = frame_count - 1
-                run_frames = run_end - current_run_start + 1
-                runs.append({
-                    "start_frame_index": current_run_start,
-                    "end_frame_index": run_end,
-                    "run_frame_count": run_frames,
-                    "near_duplicate_transitions": run_frames - 1,
-                    "start_seconds_estimated": round(current_run_start / fps_for_time, 6),
-                    "end_seconds_estimated": round((run_end + 1) / fps_for_time, 6),
-                    "duration_seconds_estimated": round(run_frames / fps_for_time, 6),
-                    "mean_abs_diff_luma_mean": round(statistics.fmean(current_run_diffs), 6)
-                    if current_run_diffs else None,
-                    "mean_abs_diff_luma_max": round(max(current_run_diffs), 6)
-                    if current_run_diffs else None,
-                    "exact_duplicate_like_transitions": sum(
-                        1 for value in current_run_diffs if value <= exact_threshold
-                    ),
-                    "exact_duplicate_like_ratio": round(
-                        sum(1 for value in current_run_diffs if value <= exact_threshold)
-                        / max(1, len(current_run_diffs)),
-                        6,
-                    ),
-                })
-
-            if result.get("status") == "cancelled":
-                return result
-
-            stderr_bytes = b""
-            try:
-                stderr_bytes = process.stderr.read() if process.stderr else b""
-            except Exception:
-                pass
-            try:
-                returncode = process.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.terminate_process_tree(process, timeout=2.0, name="visual_cadence_analysis_ffmpeg")
-                returncode = process.poll()
-            self.unregister_child_process(process)
-            process = None
-            try:
-                stderr_text = stderr_bytes.decode("utf-8", errors="replace")
-            except Exception:
-                stderr_text = str(stderr_bytes)
-            self.append_ffmpeg_problem_log(
-                "visual frame cadence analysis",
-                command=cmd,
-                stderr=stderr_text,
-                extra={
-                    "returncode": returncode,
-                    "frame_count": frame_count,
-                    "frame_size": f"{width}x{height}",
-                    "near_threshold": near_threshold,
-                },
-            )
-            if returncode not in (0, None):
-                result.update({
-                    "status": "ffmpeg_error",
-                    "returncode": returncode,
-                    "stderr": stderr_text[-4000:],
-                })
-                return result
-
-            long_runs = [run for run in runs if run["run_frame_count"] >= long_run_min_frames]
-
-            def percentile(values, q):
-                if not values:
-                    return None
-                ordered = sorted(values)
-                position = (len(ordered) - 1) * q
-                lower = int(position)
-                upper = min(len(ordered) - 1, lower + 1)
-                fraction = position - lower
-                return ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction
-
-            # Ручная кнопка метки убрана: рывок виден только при просмотре готового файла.
-            # Поэтому ищем автоматически наиболее полезный тип аномалии: почти неизменный
-            # участок, который с обеих сторон окружён заметным движением. Такая схема сильно
-            # уменьшает ложные срабатывания на обычном статичном рабочем столе.
-            p75_diff = percentile(difference_values, 0.75) or 0.0
-            p90_diff = percentile(difference_values, 0.90) or 0.0
-            motion_threshold = max(1.0, min(8.0, max(p75_diff * 0.45, p90_diff * 0.12)))
-            motion_window_frames = max(6, int(round(fps_for_time * 0.35)))
-            freeze_min_frames = max(8, int(round(fps_for_time * 0.25)))
-            automatic_candidates = []
-
-            for run in runs:
-                run_frames = int(run.get("run_frame_count") or 0)
-                exact_ratio = float(run.get("exact_duplicate_like_ratio") or 0.0)
-                if run_frames < freeze_min_frames or exact_ratio < 0.95:
-                    continue
-                start_frame = int(run.get("start_frame_index") or 0)
-                end_frame = int(run.get("end_frame_index") or start_frame)
-                # difference_values[i] — переход кадр i -> i+1.
-                before = difference_values[max(0, start_frame - motion_window_frames):start_frame]
-                after = difference_values[end_frame:min(len(difference_values), end_frame + motion_window_frames)]
-                if len(before) < 3 or len(after) < 3:
-                    continue
-                before_p75 = percentile(before, 0.75) or 0.0
-                after_p75 = percentile(after, 0.75) or 0.0
-                before_motion_fraction = sum(1 for value in before if value >= motion_threshold) / len(before)
-                after_motion_fraction = sum(1 for value in after if value >= motion_threshold) / len(after)
-                if not (
-                    before_p75 >= motion_threshold
-                    and after_p75 >= motion_threshold
-                    and before_motion_fraction >= 0.35
-                    and after_motion_fraction >= 0.35
-                ):
-                    continue
-
-                duration = float(run.get("duration_seconds_estimated") or 0.0)
-                if duration >= 1.00:
-                    severity = "high_review_priority"
-                elif duration >= 0.50:
-                    severity = "medium_review_priority"
-                else:
-                    severity = "low_review_priority"
-                candidate = dict(run)
-                candidate.update({
-                    "candidate_type": "static_interval_between_motion_needs_review",
-                    "severity": severity,
-                    "center_seconds_estimated": round(
-                        (float(run.get("start_seconds_estimated") or 0.0)
-                         + float(run.get("end_seconds_estimated") or 0.0)) / 2.0,
-                        6,
-                    ),
-                    "motion_threshold_mean_abs_diff_luma": round(motion_threshold, 6),
-                    "surrounding_window_frames": motion_window_frames,
-                    "before_motion_p75": round(before_p75, 6),
-                    "after_motion_p75": round(after_p75, 6),
-                    "before_motion_fraction": round(before_motion_fraction, 6),
-                    "after_motion_fraction": round(after_motion_fraction, 6),
-                    "candidate_score": round(
-                        duration
-                        * min(before_p75, after_p75)
-                        * min(before_motion_fraction, after_motion_fraction),
-                        6,
-                    ),
-                    "interpretation": (
-                        "Автоматически найден статичный интервал между участками движения. Это может "
-                        "быть обычная остановка прокрутки или статичная сцена. Не считать техническим "
-                        "рывком без совпадения с progress/PTS/dup/drop/нагрузкой либо без просмотра."
-                    ),
-                })
-                automatic_candidates.append(candidate)
-
-            automatic_candidates.sort(
-                key=lambda item: (
-                    float(item.get("candidate_score") or 0.0),
-                    float(item.get("duration_seconds_estimated") or 0.0),
-                ),
-                reverse=True,
-            )
-
-            # Старый детектор искал только длинную непрерывную "заморозку".
-            # Он пропускал cadence-рывки вида: новый кадр -> повтор -> новый кадр.
-            # Анализируем движущиеся окна по одной секунде и считаем частоту
-            # реальных визуальных обновлений внутри них.
-            cadence_window_frames = max(12, int(round(fps_for_time)))
-            cadence_step = max(6, cadence_window_frames // 2)
-            cadence_motion_threshold = max(
-                0.10,
-                min(4.0, max(
-                    (percentile(difference_values, 0.90) or 0.0) * 0.08,
-                    (percentile(difference_values, 0.99) or 0.0) * 0.01,
-                )),
-            )
-            cadence_windows = []
-            for start_index in range(0, max(0, len(difference_values) - cadence_window_frames + 1), cadence_step):
-                window_values = difference_values[start_index:start_index + cadence_window_frames]
-                if not window_values:
-                    continue
-                update_indexes = [
-                    index for index, value in enumerate(window_values)
-                    if value >= cadence_motion_threshold
-                ]
-                motion_fraction = len(update_indexes) / len(window_values)
-                # Сохраняем только окна, где действительно было заметное движение.
-                if motion_fraction < 0.08:
-                    continue
-                update_gaps = [
-                    right - left
-                    for left, right in zip(update_indexes, update_indexes[1:])
-                ]
-                motion_pattern = self.classify_visual_motion_window(
-                    update_indexes,
-                    len(window_values),
-                    fps_for_time,
-                )
-                exact_ratio = (
-                    sum(1 for value in window_values if value <= exact_threshold)
-                    / len(window_values)
-                )
-                near_ratio = (
-                    sum(1 for value in window_values if value <= near_threshold)
-                    / len(window_values)
-                )
-                duration_seconds = len(window_values) / fps_for_time
-                cadence_window = {
-                    "start_frame_index": start_index,
-                    "end_frame_index": start_index + len(window_values),
-                    "start_seconds_estimated": round(start_index / fps_for_time, 6),
-                    "end_seconds_estimated": round(
-                        (start_index + len(window_values)) / fps_for_time, 6
-                    ),
-                    "motion_threshold_mean_abs_diff_luma": round(cadence_motion_threshold, 6),
-                    "motion_transition_fraction": round(motion_fraction, 6),
-                    "visual_update_count": len(update_indexes),
-                    "visual_update_fps_estimated": round(
-                        len(update_indexes) / max(0.001, duration_seconds), 6
-                    ),
-                    "exact_duplicate_like_ratio": round(exact_ratio, 6),
-                    "near_duplicate_like_ratio": round(near_ratio, 6),
-                    "median_gap_between_visual_updates_frames": (
-                        round(statistics.median(update_gaps), 6) if update_gaps else None
-                    ),
-                    "max_gap_between_visual_updates_frames": max(update_gaps) if update_gaps else None,
-                }
-                cadence_window.update(motion_pattern)
-                cadence_windows.append(cadence_window)
-
-            cadence_windows.sort(
-                key=lambda item: (
-                    float(item.get("motion_transition_fraction") or 0.0),
-                    float(item.get("visual_update_fps_estimated") or 0.0),
-                ),
-                reverse=True,
-            )
-            moving_windows = len(cadence_windows)
-            low_cadence_windows = [
-                item for item in cadence_windows
-                if float(item.get("motion_transition_fraction") or 0.0) >= 0.50
-                and float(item.get("visual_update_fps_estimated") or 0.0) < fps_for_time * 0.55
-            ]
-            strong_continuous_low_cadence_windows = [
-                item for item in low_cadence_windows
-                if item.get("strong_continuous_motion_context") is True
-            ]
-            bursty_or_stepwise_low_cadence_windows = [
-                item for item in low_cadence_windows
-                if item.get("strong_continuous_motion_context") is not True
-            ]
-
-            result.update({
-                "status": "ok",
-                "analysis_resolution": f"{width}x{height} grayscale",
-                "fps_used_for_estimated_timestamps": fps_for_time,
-                "analyzed_frame_count": frame_count,
-                "analyzed_transition_count": max(0, frame_count - 1),
-                "analysis_was_truncated": frame_count >= int(max_frames),
-                "exact_duplicate_like_transition_count": exact_transition_count,
-                "exact_duplicate_like_percent": round(
-                    exact_transition_count / max(1, frame_count - 1) * 100.0, 4
-                ),
-                "near_duplicate_like_transition_count": near_transition_count,
-                "near_duplicate_like_percent": round(
-                    near_transition_count / max(1, frame_count - 1) * 100.0, 4
-                ),
-                "near_duplicate_run_count": len(runs),
-                "long_run_min_frames": long_run_min_frames,
-                "long_run_min_duration_seconds": round(long_run_min_frames / fps_for_time, 6),
-                "long_near_duplicate_run_count": len(long_runs),
-                "automatic_motion_qualified_analysis": {
-                    "status": (
-                        "candidates_found" if automatic_candidates
-                        else "no_motion_qualified_freezes_detected"
-                    ),
-                    "motion_threshold_mean_abs_diff_luma": round(motion_threshold, 6),
-                    "motion_window_frames": motion_window_frames,
-                    "minimum_freeze_frames": freeze_min_frames,
-                    "minimum_freeze_duration_seconds": round(freeze_min_frames / fps_for_time, 6),
-                    "candidate_count": len(automatic_candidates),
-                    "candidate_rule": (
-                        "exact-like ratio >= 0.95, длительность >= 0.25 сек, "
-                        "до и после серии присутствует заметное движение; результат информационный"
-                    ),
-                },
-                "suspected_freeze_candidates": automatic_candidates[:30],
-                "moving_content_cadence_analysis": {
-                    "status": (
-                        "continuous_low_cadence_candidates_detected"
-                        if strong_continuous_low_cadence_windows else
-                        "bursty_or_stepwise_low_cadence_observed"
-                        if bursty_or_stepwise_low_cadence_windows else
-                        "no_low_cadence_moving_windows_detected"
-                    ),
-                    "analysis_window_seconds": round(cadence_window_frames / fps_for_time, 6),
-                    "window_step_seconds": round(cadence_step / fps_for_time, 6),
-                    "motion_threshold_mean_abs_diff_luma": round(cadence_motion_threshold, 6),
-                    "moving_window_count": moving_windows,
-                    "low_cadence_window_count": len(low_cadence_windows),
-                    "strong_continuous_low_cadence_window_count": len(strong_continuous_low_cadence_windows),
-                    "bursty_or_stepwise_low_cadence_window_count": len(bursty_or_stepwise_low_cadence_windows),
-                    "diagnostic_severity": (
-                        "candidate_requires_technical_correlation"
-                        if strong_continuous_low_cadence_windows else
-                        "observation_source_motion_is_bursty_or_stepwise"
-                    ),
-                    "rule": (
-                        "низкий visual update FPS сначала классифицируется как continuous, stepwise или bursty; "
-                        "ошибка записи не подтверждается без непрерывного движения и технической корреляции"
-                    ),
-                    "highest_motion_windows": cadence_windows[:20],
-                    "lowest_cadence_moving_windows": sorted(
-                        low_cadence_windows,
-                        key=lambda item: float(item.get("visual_update_fps_estimated") or 0.0),
-                    )[:20],
-                    "strong_continuous_low_cadence_windows": sorted(
-                        strong_continuous_low_cadence_windows,
-                        key=lambda item: float(item.get("visual_update_fps_estimated") or 0.0),
-                    )[:20],
-                    "bursty_or_stepwise_low_cadence_windows": sorted(
-                        bursty_or_stepwise_low_cadence_windows,
-                        key=lambda item: float(item.get("visual_update_fps_estimated") or 0.0),
-                    )[:20],
-                    "important_limitation": (
-                        "Низкая частота визуальных обновлений может принадлежать исходному видео, "
-                        "анимации, браузерной прокрутке порциями или приложению. Bursty/stepwise окна "
-                        "не понижают общий статус без совпадения с drop/stall/drift/перегрузкой. Даже continuous "
-                        "окно остаётся кандидатом, пока нет технической корреляции или ручного просмотра."
-                    ),
-                },
-                "frame_difference_statistics": {
-                    "min": round(min(difference_values), 6) if difference_values else None,
-                    "max": round(max(difference_values), 6) if difference_values else None,
-                    "mean": round(statistics.fmean(difference_values), 6) if difference_values else None,
-                    "median": round(statistics.median(difference_values), 6) if difference_values else None,
-                    "p01": round(percentile(difference_values, 0.01), 6) if difference_values else None,
-                    "p05": round(percentile(difference_values, 0.05), 6) if difference_values else None,
-                    "p95": round(percentile(difference_values, 0.95), 6) if difference_values else None,
-                    "p99": round(percentile(difference_values, 0.99), 6) if difference_values else None,
-                },
-                "longest_near_duplicate_runs": sorted(
-                    runs,
-                    key=lambda item: item["run_frame_count"],
-                    reverse=True,
-                )[:50],
-                "all_long_near_duplicate_runs": long_runs[:120],
-                "difference_timeline_samples": timeline,
-            })
-            return result
-        except Exception as exc:
-            result.update({"status": "exception", "error": repr(exc)})
-            self.log_exception("analyze_visual_frame_cadence", exc)
-            return result
-        finally:
-            if process is not None:
-                try:
-                    self.terminate_process_tree(process, timeout=1.0, name="visual_cadence_analysis_cleanup")
-                except Exception:
-                    pass
-            try:
-                if update_shared_state:
-                    self.last_frame_content_analysis = result
-                target_frame_path = frame_content_path or self.session_frame_content_path
-                target_auto_path = auto_stutter_path or self.session_auto_stutter_path
-                if target_frame_path:
-                    # Здесь намеренно пишем result напрямую: списки уже ограничены,
-                    # а общий _safe_log_value обрезал бы их до 120 элементов.
-                    Path(target_frame_path).write_text(
-                        json.dumps(result, ensure_ascii=False, indent=2),
-                        encoding="utf-8",
-                    )
-                if target_auto_path:
-                    automatic = (result or {}).get("automatic_motion_qualified_analysis") or {}
-                    candidates = (result or {}).get("suspected_freeze_candidates") or []
-                    Path(target_auto_path).write_text(
-                        json.dumps({
-                            "status": (result or {}).get("status"),
-                            "purpose": (
-                                "Статичные интервалы для ручной проверки в уже сохранённом видео. "
-                                "Они не считаются техническими рывками без дополнительных подтверждений."
-                            ),
-                            "analysis": automatic,
-                            "candidates": candidates,
-                            "important_limitation": (result or {}).get("important_limitation"),
-                        }, ensure_ascii=False, indent=2),
-                        encoding="utf-8",
-                    )
-            except Exception:
-                pass
+        return diagnostic_analysis.analyze_visual_frame_cadence(self, path, max_frames, cancel_event, frame_content_path, auto_stutter_path, effective_fps, timing_summary, update_shared_state)
 
     @staticmethod
     def _visual_diagnostic_targets(frame_content_analysis, max_items=30):
-        frame_content_analysis = frame_content_analysis or {}
-        targets = []
-        for candidate in list(frame_content_analysis.get("suspected_freeze_candidates") or []):
-            item = dict(candidate)
-            item["candidate_kind"] = "motion_qualified_freeze"
-            targets.append(item)
-        cadence = frame_content_analysis.get("moving_content_cadence_analysis") or {}
-        for candidate in list(cadence.get("lowest_cadence_moving_windows") or []):
-            item = dict(candidate)
-            if item.get("center_seconds_estimated") is None:
-                try:
-                    item["center_seconds_estimated"] = round(
-                        (float(item.get("start_seconds_estimated")) + float(item.get("end_seconds_estimated"))) / 2.0,
-                        6,
-                    )
-                except Exception:
-                    continue
-            item["candidate_kind"] = (
-                "continuous_low_cadence"
-                if item.get("strong_continuous_motion_context") is True else
-                "bursty_or_stepwise_low_cadence"
-            )
-            targets.append(item)
-        return targets[: max(1, int(max_items))]
+        return diagnostic_views._visual_diagnostic_targets(frame_content_analysis, max_items)
 
     @staticmethod
     def _candidate_technical_correlation_signals(progress_near, performance_near, target_fps=None):
-        signals = set()
-        try:
-            target_fps = float(target_fps) if target_fps is not None else None
-        except Exception:
-            target_fps = None
-        for sample in progress_near or []:
-            try:
-                steady_sample = float(sample.get("elapsed_from_ffmpeg_launch_seconds")) >= 3.0
-            except Exception:
-                steady_sample = False
-            try:
-                if int(sample.get("drop_frames") or 0) > 0:
-                    signals.add("ffmpeg_drop_counter_nonzero")
-            except Exception:
-                pass
-            try:
-                if steady_sample and float(sample.get("speed")) < 0.90:
-                    signals.add("ffmpeg_speed_below_0_90")
-            except Exception:
-                pass
-            try:
-                if steady_sample and target_fps and float(sample.get("fps")) < target_fps * 0.80:
-                    signals.add("ffmpeg_fps_below_80_percent")
-            except Exception:
-                pass
-        swap_in = []
-        swap_out = []
-        for sample in performance_near or []:
-            try:
-                if float(sample.get("system_cpu_percent")) >= 95.0:
-                    signals.add("system_cpu_overload")
-            except Exception:
-                pass
-            try:
-                ffmpeg_cpu = sample.get("ffmpeg_cpu_percent")
-                if ffmpeg_cpu is None:
-                    ffmpeg_cpu = (sample.get("ffmpeg_process") or {}).get("cpu_percent")
-                if float(ffmpeg_cpu) >= 95.0:
-                    signals.add("ffmpeg_cpu_overload")
-            except Exception:
-                pass
-            try:
-                gpu_util = sample.get("gpu_util_percent")
-                if gpu_util is None:
-                    gpu_util = max(
-                        [float(gpu.get("gpu_util_percent") or 0.0) for gpu in ((sample.get("nvidia_gpu") or {}).get("gpus") or [])]
-                        or [0.0]
-                    )
-                if float(gpu_util) >= 95.0:
-                    signals.add("gpu_overload")
-            except Exception:
-                pass
-            try:
-                encoder_util = sample.get("encoder_util_percent")
-                if encoder_util is None:
-                    encoder_util = max(
-                        [float(gpu.get("encoder_util_percent") or 0.0) for gpu in ((sample.get("nvidia_gpu") or {}).get("gpus") or [])]
-                        or [0.0]
-                    )
-                if float(encoder_util) >= 95.0:
-                    signals.add("nvenc_overload")
-            except Exception:
-                pass
-            try:
-                swap_data = sample.get("swap") or {}
-                swap_in_value = sample.get("swap_in_bytes_total")
-                swap_out_value = sample.get("swap_out_bytes_total")
-                if swap_in_value is None:
-                    swap_in_value = swap_data.get("sin_bytes_total")
-                if swap_out_value is None:
-                    swap_out_value = swap_data.get("sout_bytes_total")
-                swap_in.append(int(swap_in_value))
-                swap_out.append(int(swap_out_value))
-            except Exception:
-                pass
-        if len(swap_in) >= 2 and max(swap_in) > min(swap_in):
-            signals.add("swap_in_activity")
-        if len(swap_out) >= 2 and max(swap_out) > min(swap_out):
-            signals.add("swap_out_activity")
-        return sorted(signals)
+        return diagnostic_views._candidate_technical_correlation_signals(progress_near, performance_near, target_fps)
 
     def _automatic_evidence_around_candidates(self, frame_content_analysis):
         """Сопоставляет автоматические кандидаты с FFmpeg и нагрузкой системы."""
@@ -2145,11 +1393,7 @@ class SmoothnessDiagnosticsMixin:
 
     @staticmethod
     def _summary_stat_max(summary, key):
-        try:
-            value = ((summary or {}).get(key) or {}).get("max")
-            return float(value) if value is not None else None
-        except Exception:
-            return None
+        return diagnostic_views._summary_stat_max(summary, key)
 
     def build_automatic_smoothness_verdict(
         self,
@@ -2161,320 +1405,19 @@ class SmoothnessDiagnosticsMixin:
         candidate_evidence=None,
     ):
         """Короткий машинный вывод с разделением фактов и наблюдений."""
-        positives = []
-        observations = []
-        warnings = []
-        problems = []
-
-        health = (timing_summary or {}).get("timing_health") or {}
-        health_status = health.get("status")
-        if health_status == "error":
-            problems.append(
-                "Проверка тайминга контейнера обнаружила реальную ошибку PTS/DTS, FPS или большие разрывы."
-            )
-        elif health_status == "warning":
-            warnings.append(
-                "Контейнер читается, но FFmpeg сообщил диагностические предупреждения; проверить timing_health."
-            )
-        else:
-            positives.append("PTS/DTS, средний FPS и интервалы кадров контейнера в норме.")
-
-        dup_count = int((progress_summary or {}).get("total_dup_frames_across_segments") or 0)
-        drop_count = int((progress_summary or {}).get("total_drop_frames_across_segments") or 0)
-        if dup_count == 0 and drop_count == 0:
-            positives.append("FFmpeg не сообщил выходных dup/drop кадров.")
-        else:
-            warnings.append(f"FFmpeg сообщил dup={dup_count}, drop={drop_count}; проверить моменты изменений счётчиков.")
-
-        stall_count = int((progress_summary or {}).get("possible_progress_stalls_count") or 0)
-        if stall_count > 0:
-            warnings.append(f"FFmpeg progress содержит {stall_count} возможных остановок медиатаймлайна.")
-        else:
-            positives.append("FFmpeg progress не показал остановок медиатаймлайна.")
-
-        steady_min = (progress_summary or {}).get("steady_speed_min_after_3s")
-        steady_median = (progress_summary or {}).get("steady_speed_median_after_3s")
-        try:
-            steady_min = float(steady_min) if steady_min is not None else None
-        except Exception:
-            steady_min = None
-        try:
-            steady_median = float(steady_median) if steady_median is not None else None
-        except Exception:
-            steady_median = None
-        if steady_median is not None:
-            if steady_median < 0.90:
-                problems.append(f"Устойчивая медианная скорость FFmpeg {steady_median:.3f}x заметно ниже реального времени.")
-            elif steady_median < 0.97:
-                warnings.append(f"Устойчивая медианная скорость FFmpeg {steady_median:.3f}x ниже желательной.")
-            elif steady_median < 0.99:
-                observations.append(
-                    f"Устойчивая медианная скорость FFmpeg {steady_median:.3f}x немного ниже 1.0x; "
-                    "при отсутствии stalls и dup/drop это ещё не доказательство рывков."
-                )
-            else:
-                positives.append(f"FFmpeg удерживал реальное время; устойчивая медиана {steady_median:.3f}x.")
-        if steady_min is not None and steady_min < 0.90 and stall_count == 0:
-            observations.append(
-                f"Был краткий минимум speed={steady_min:.3f}x, но progress не зафиксировал остановку таймлайна."
-            )
-
-        clock_alignment = clock_alignment or {}
-        alignment_status = clock_alignment.get("status")
-        alignment_aggregate = clock_alignment.get("aggregate") or {}
-        drift_percent = alignment_aggregate.get("timeline_lag_vs_wall_percent")
-        try:
-            drift_value = float(drift_percent) if drift_percent is not None else None
-        except Exception:
-            drift_value = None
-        if alignment_status == "clocks_aligned":
-            positives.append("Медиатаймлайн FFmpeg согласован с монотонными часами ПК.")
-        elif alignment_status in {"persistent_timeline_lag_detected", "persistent_timeline_lead_detected"}:
-            message = (
-                f"Найден устойчивый дрейф медиатаймлайна относительно часов: {drift_value:.3f}%"
-                if drift_value is not None else
-                "Найден устойчивый дрейф медиатаймлайна относительно часов."
-            )
-            if drift_value is not None and abs(drift_value) >= 5.0:
-                problems.append(
-                    message + ". Временная шкала заметно меняет реальную длительность; проверить секундомер и аудиосинхронизацию."
-                )
-            elif drift_value is not None and abs(drift_value) >= 1.5:
-                warnings.append(
-                    message + ". Это уже значимое сжатие/растяжение времени, даже если PTS контейнера формально ровные."
-                )
-            else:
-                observations.append(
-                    message + ". Небольшое отличие ещё может быть погрешностью старта/остановки сегмента."
-                )
-
-        memory_max = self._summary_stat_max(performance_summary, "memory_percent")
-        swap_max = self._summary_stat_max(performance_summary, "swap_percent")
-        swap_in_delta = int((performance_summary or {}).get("swap_in_bytes_during_recording") or 0)
-        swap_out_delta = int((performance_summary or {}).get("swap_out_bytes_during_recording") or 0)
-        cpu_max = self._summary_stat_max(performance_summary, "system_cpu_percent")
-        cpu_pressure = (performance_summary or {}).get("system_cpu_pressure") or {}
-        gpu_max = self._summary_stat_max(performance_summary, "nvidia_gpu_util_percent")
-        encoder_max = self._summary_stat_max(performance_summary, "nvidia_encoder_util_percent")
-
-        cadence_analysis = (
-            (frame_content_analysis or {}).get("moving_content_cadence_analysis") or {}
-        )
-        visual_coverage = self.summarize_visual_diagnostic_coverage(frame_content_analysis)
-        low_cadence_count = int(cadence_analysis.get("low_cadence_window_count") or 0)
-        strong_low_cadence_count = int(
-            cadence_analysis.get("strong_continuous_low_cadence_window_count") or 0
-        )
-        bursty_low_cadence_count = int(
-            cadence_analysis.get("bursty_or_stepwise_low_cadence_window_count") or 0
-        )
-        cadence_technical_correlations = []
-        for evidence_item in candidate_evidence or []:
-            candidate = evidence_item.get("candidate") or {}
-            if candidate.get("candidate_kind") == "continuous_low_cadence":
-                cadence_technical_correlations.extend(
-                    list(evidence_item.get("technical_correlation_signals") or [])
-                )
-        cadence_technical_correlations = sorted(set(cadence_technical_correlations))
-        # Для старых отчётов без временной корреляции оставляем только глобальные
-        # признаки. В новом формате приоритет имеют сигналы рядом с конкретным окном.
-        use_global_correlation_fallback = candidate_evidence is None
-        if use_global_correlation_fallback and drop_count > 0:
-            cadence_technical_correlations.append("ffmpeg_drop")
-        if use_global_correlation_fallback and stall_count > 0:
-            cadence_technical_correlations.append("progress_stall")
-        if use_global_correlation_fallback and health_status in {"warning", "error"}:
-            cadence_technical_correlations.append("container_timing")
-        if use_global_correlation_fallback and alignment_status in {"persistent_timeline_lag_detected", "persistent_timeline_lead_detected"}:
-            cadence_technical_correlations.append("clock_drift")
-        if use_global_correlation_fallback and (swap_in_delta > 0 or swap_out_delta > 0):
-            cadence_technical_correlations.append("active_swap_io")
-        if use_global_correlation_fallback and cpu_max is not None and cpu_max >= 95:
-            cadence_technical_correlations.append("cpu_overload")
-        if use_global_correlation_fallback and gpu_max is not None and gpu_max >= 95:
-            cadence_technical_correlations.append("gpu_overload")
-        if use_global_correlation_fallback and encoder_max is not None and encoder_max >= 95:
-            cadence_technical_correlations.append("nvenc_overload")
-        if strong_low_cadence_count > 0 and cadence_technical_correlations:
-            warnings.append(
-                f"Найдено {strong_low_cadence_count} непрерывно движущихся окон с низкой частотой "
-                "визуальных обновлений и техническим совпадением: "
-                + ", ".join(cadence_technical_correlations)
-                + ". Это обоснованный кандидат на проблему записи, но всё ещё требует просмотра файла."
-            )
-        elif strong_low_cadence_count > 0:
-            observations.append(
-                f"Найдено {strong_low_cadence_count} непрерывно движущихся окон с низким visual update FPS, "
-                "но drop/stall/timing/drift их не подтверждают. Возможен FPS исходного приложения."
-            )
-        if bursty_low_cadence_count > 0:
-            observations.append(
-                f"Ещё {bursty_low_cadence_count} low-cadence окон классифицированы как прокрутка/движение "
-                "порциями или неизвестный FPS приложения; они не понижают здоровье записи."
-            )
-        elif low_cadence_count > 0 and strong_low_cadence_count == 0:
-            observations.append(
-                f"Найдено {low_cadence_count} low-cadence окон старого/неполного формата; "
-                "без классификации движения они не считаются подтверждённым рывком."
-            )
-
-        exact_duplicate_percent = (frame_content_analysis or {}).get(
-            "exact_duplicate_like_percent"
-        )
-        try:
-            exact_duplicate_percent = float(exact_duplicate_percent)
-        except Exception:
-            exact_duplicate_percent = None
-        if exact_duplicate_percent is not None and exact_duplicate_percent >= 85:
-            observations.append(
-                f"Доля почти одинаковых соседних кадров очень высокая: "
-                f"{exact_duplicate_percent:.1f}%. На статичном экране это нормально, "
-                "но при тесте с непрерывным движением подтверждает проблему cadence."
-            )
-
-        candidates = list((frame_content_analysis or {}).get("suspected_freeze_candidates") or [])
-        if candidates:
-            observations.append(
-                f"В содержимом кадров найдено {len(candidates)} статичных интервал(ов) между движением. "
-                "Они не считаются ошибкой без технического совпадения или просмотра видео."
-            )
-        elif not visual_coverage.get("can_assess_visual_smoothness"):
-            observations.append(
-                "Visual-анализ не получил достаточно непрерывного движения для проверки плавности. "
-                + str(visual_coverage.get("recommendation") or "Нужен ручной тест движения.")
-            )
-        else:
-            positives.append("Анализ содержимого не нашёл статичных интервалов, окружённых движением.")
-
-        if memory_max is not None:
-            if memory_max >= 95 and (swap_in_delta > 0 or swap_out_delta > 0):
-                warnings.append(
-                    f"Оперативная память была занята до {memory_max:.1f}% и одновременно работал файл подкачки."
-                )
-            elif memory_max >= 95:
-                observations.append(
-                    f"Оперативная память была занята до {memory_max:.1f}%, но активный swap I/O не обнаружен."
-                )
-            elif memory_max >= 85:
-                observations.append(
-                    f"Оперативная память была занята до {memory_max:.1f}%; без swap I/O это запас ресурсов, "
-                    "а не подтверждённая причина рывков."
-                )
-            elif memory_max >= 80:
-                observations.append(f"Оперативная память была занята до {memory_max:.1f}%, но критического дефицита не видно.")
-        if swap_in_delta > 0 or swap_out_delta > 0:
-            warnings.append(
-                "Во время записи была активность файла подкачки: "
-                f"read={swap_in_delta} bytes, write={swap_out_delta} bytes. При совпадении по времени это может давать рывки."
-            )
-        elif swap_max is not None and swap_max > 0:
-            observations.append(
-                f"Файл подкачки занят максимум на {swap_max:.1f}%, но движения данных подкачки во время записи не зафиксировано."
-            )
-        cpu_pressure_status = str(cpu_pressure.get("status") or "")
-        if cpu_pressure_status == "sustained_saturation":
-            cpu_median = cpu_pressure.get("median_percent")
-            high_samples = cpu_pressure.get("samples_at_or_above_threshold")
-            total_samples = cpu_pressure.get("sample_count")
-            attribution_count = len(list(
-                (performance_summary or {}).get("high_cpu_process_attribution_snapshots") or []
-            ))
-            warnings.append(
-                "CPU был устойчиво перегружен: "
-                f"median={float(cpu_median):.1f}%, samples>=95%={high_samples}/{total_samples}. "
-                f"Снимков top-process: {attribution_count}; искать источник в performance.high_cpu_process_attribution_snapshots."
-            )
-        elif cpu_max is not None and cpu_max >= 95:
-            warnings.append(f"Зафиксирован краткий или прерывистый пик CPU до {cpu_max:.1f}%.")
-        if gpu_max is not None and gpu_max >= 95:
-            warnings.append(f"Пиковая загрузка GPU достигала {gpu_max:.1f}%.")
-        if encoder_max is not None and encoder_max >= 95:
-            warnings.append(f"Пиковая загрузка NVENC достигала {encoder_max:.1f}%.")
-
-        if problems:
-            status = "problem_detected"
-        elif warnings:
-            status = "healthy_with_warnings"
-        elif observations:
-            status = "healthy_with_observations"
-        else:
-            status = "healthy"
-        return {
-            "status": status,
-            "positives": positives,
-            "observations_not_proven_problems": observations,
-            "warnings": warnings,
-            "problems": problems,
-            "diagnostic_coverage": {
-                "visual_motion_test": visual_coverage,
-                "system_cpu_pressure": cpu_pressure,
-            },
-            "recording_pipeline_changed_by_this_diagnostics_update": False,
-            "recording_pipeline_change": (
-                "Нет. В этой версии изменены только диагностика, фоновые служебные процессы "
-                "и пост-анализ; стабильный ddagrab/NVENC pipeline не менялся."
-            ),
-            "interpretation": (
-                "Автоматический вывод разделяет подтверждённые технические ошибки, предупреждения "
-                "и обычные наблюдения. Статичный контент сам по себе не понижает статус записи."
-            ),
-        }
+        return diagnostic_analysis.build_automatic_smoothness_verdict(self, timing_summary, frame_content_analysis, progress_summary, performance_summary, clock_alignment, candidate_evidence)
 
     @staticmethod
     def _compact_progress_summary(summary):
-        summary = summary or {}
-        keys = (
-            "sample_count", "process_count", "fps_min", "fps_max", "fps_mean", "fps_median",
-            "speed_min", "speed_max", "speed_mean", "speed_median",
-            "steady_speed_min_after_3s", "steady_speed_mean_after_3s", "steady_speed_median_after_3s",
-            "last_frame_value_seen", "last_out_time_value_seen_seconds",
-            "total_dup_frames_across_segments", "total_drop_frames_across_segments",
-            "cadence_counter_change_events_count", "possible_progress_stalls_count",
-            "speed_below_0_95_count", "fps_below_90_percent_of_target_count",
-        )
-        return {key: summary.get(key) for key in keys if key in summary}
+        return diagnostic_views._compact_progress_summary(summary)
 
     @staticmethod
     def _compact_performance_summary(summary):
-        summary = summary or {}
-        keys = (
-            "sample_count", "sampling_interval_strategy", "sampling_interval_target_seconds",
-            "cpu_measurement_warmup_samples_excluded", "system_cpu_percent", "system_cpu_pressure",
-            "system_cpu_per_core_peak_percent", "high_cpu_process_attribution_snapshots",
-            "memory_percent", "swap_percent", "swap_used_bytes",
-            "swap_in_bytes_during_recording", "swap_out_bytes_during_recording",
-            "python_cpu_percent", "ffmpeg_cpu_percent", "ffmpeg_rss_bytes",
-            "nvidia_gpu_util_percent", "nvidia_encoder_util_percent", "nvidia_memory_used_mb",
-            "minimum_output_disk_free_bytes", "system_disk_read_bytes_per_second",
-            "system_disk_write_bytes_per_second", "ffmpeg_write_bytes_per_second",
-        )
-        return {key: summary.get(key) for key in keys if key in summary}
+        return diagnostic_views._compact_performance_summary(summary)
 
     @staticmethod
     def _compact_timing_summary(summary):
-        summary = summary or {}
-        result = {
-            "timing_health": summary.get("timing_health"),
-        }
-        preferred = (
-            "label", "path", "duration_seconds", "reported_duration_seconds",
-            "reported_avg_frame_rate", "reported_r_frame_rate", "frame_count",
-            "packet_count", "packet_gap_count", "max_packet_gap_seconds",
-            "effective_fps", "expected_media_seconds", "expected_wall_seconds",
-            "requested_wall_seconds",
-        )
-        for key in preferred:
-            if key in summary:
-                result[key] = summary.get(key)
-        # Если названия в конкретной версии отличаются, оставляем полезные
-        # скаляры по смысловым словам, но не копируем большие списки packets/frames.
-        for key, value in summary.items():
-            if key in result or isinstance(value, (dict, list, tuple)):
-                continue
-            low = str(key).lower()
-            if any(token in low for token in ("duration", "fps", "frame", "packet", "gap", "drift")):
-                result[key] = value
-        return result
+        return diagnostic_views._compact_timing_summary(summary)
 
     @staticmethod
     def _read_jsonl_samples(path, max_lines=12000):
@@ -2616,7 +1559,7 @@ class SmoothnessDiagnosticsMixin:
             pass
         return context
 
-    def write_pending_post_diagnostics_report(self, context):
+    def write_pending_post_diagnostics_report(self, context, status="pending", error_text=None):
         """Маленький отчёт сразу после сохранения, пока тяжёлый анализ ещё идёт в фоне."""
         try:
             path = context.get("ai_report_path")
@@ -2625,7 +1568,7 @@ class SmoothnessDiagnosticsMixin:
             report = {
                 "schema": DIAGNOSTIC_SCHEMA,
                 "app_build": APP_BUILD,
-                "status": "saved_post_visual_analysis_pending",
+                "status": ("saved_post_visual_analysis_pending" if status == "pending" else f"post_visual_analysis_{status}"),
                 "generated_at": datetime.now().isoformat(timespec="milliseconds"),
                 "session": {
                     "recording_session_id": context.get("recording_session_id"),
@@ -2644,8 +1587,10 @@ class SmoothnessDiagnosticsMixin:
                 "performance": self._compact_performance_summary(context.get("performance_summary")),
                 "system_audio_sync": context.get("audio_sync") or {"status": "not_used"},
                 "post_visual_analysis": {
-                    "status": "pending_background",
-                    "note": "Видео уже сохранено и проверено; визуальный анализ выполняется отдельно и не задерживает UI.",
+                    "status": "pending_background" if status == "pending" else status,
+                    "note": ("Видео уже сохранено и проверено; визуальный анализ выполняется отдельно и не задерживает UI."
+                             if status == "pending" else "Видео сохранено; визуальная проверка не завершена успешно."),
+                    "error": error_text,
                 },
                 "raw_log_files": {
                     "progress": context.get("progress_path"),
@@ -2658,9 +1603,13 @@ class SmoothnessDiagnosticsMixin:
                     "source_manifest": context.get("source_manifest_path"),
                 },
             }
-            Path(path).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception:
-            pass
+            diagnostic_reports.write_post_diagnostic_text(path, json.dumps(report, ensure_ascii=False, indent=2))
+            return True
+        except Exception as exc:
+            self._append_post_context_event(context, "post_save_diagnostics_report_write_failed",
+                                            {"target": "ai_report_path", "status": status, "error": repr(exc)},
+                                            level="WARN")
+            return False
 
     def _append_post_context_event(self, context, event, data=None, level="INFO"):
         try:
@@ -2681,152 +1630,7 @@ class SmoothnessDiagnosticsMixin:
             pass
 
     def _write_completed_post_diagnostics(self, context, frame_content_analysis):
-        progress_summary = context.get("progress_summary") or {}
-        performance_summary = context.get("performance_summary") or {}
-        timing_summary = context.get("timing_summary") or {}
-        clock_alignment = context.get("clock_alignment") or {}
-        evidence = self._automatic_evidence_from_log_files(
-            frame_content_analysis,
-            context.get("progress_path"),
-            context.get("performance_path"),
-        )
-        automatic_verdict = self.build_automatic_smoothness_verdict(
-            timing_summary,
-            frame_content_analysis,
-            progress_summary,
-            performance_summary,
-            clock_alignment=clock_alignment,
-            candidate_evidence=evidence,
-        )
-
-        cadence = (frame_content_analysis or {}).get("moving_content_cadence_analysis") or {}
-        visual_coverage = self.summarize_visual_diagnostic_coverage(frame_content_analysis)
-        frame_brief = {
-            "status": (frame_content_analysis or {}).get("status"),
-            "analyzed_frame_count": (frame_content_analysis or {}).get("analyzed_frame_count"),
-            "analysis_was_truncated": (frame_content_analysis or {}).get("analysis_was_truncated"),
-            "exact_duplicate_like_percent": (frame_content_analysis or {}).get("exact_duplicate_like_percent"),
-            "near_duplicate_like_percent": (frame_content_analysis or {}).get("near_duplicate_like_percent"),
-            "candidate_count": len(list((frame_content_analysis or {}).get("suspected_freeze_candidates") or [])),
-            "moving_content_cadence": {
-                "status": cadence.get("status"),
-                "moving_window_count": cadence.get("moving_window_count"),
-                "low_cadence_window_count": cadence.get("low_cadence_window_count"),
-                "strong_continuous_low_cadence_window_count": cadence.get("strong_continuous_low_cadence_window_count"),
-                "bursty_or_stepwise_low_cadence_window_count": cadence.get("bursty_or_stepwise_low_cadence_window_count"),
-                "diagnostic_severity": cadence.get("diagnostic_severity"),
-                "diagnostic_coverage": visual_coverage,
-                "rule": cadence.get("rule"),
-                "lowest_cadence_moving_windows": list(cadence.get("lowest_cadence_moving_windows") or [])[:10],
-            },
-        }
-        report = {
-            "schema": DIAGNOSTIC_SCHEMA,
-            "app_build": APP_BUILD,
-            "status": "post_visual_analysis_completed",
-            "generated_at": datetime.now().isoformat(timespec="milliseconds"),
-            "session": {
-                "recording_session_id": context.get("recording_session_id"),
-                "output_path": context.get("output_path"),
-                "capture_backend": context.get("capture_backend"),
-                "requested_fps": context.get("requested_fps"),
-                "effective_fps": context.get("effective_fps"),
-                "monitor_refresh_hz": context.get("monitor_refresh_hz"),
-                "recorded_media_seconds": context.get("recorded_media_seconds"),
-                "recorded_wall_seconds": context.get("recorded_wall_seconds"),
-            },
-            "automatic_smoothness_verdict": automatic_verdict,
-            "diagnostic_coverage": automatic_verdict.get("diagnostic_coverage"),
-            "timing": self._compact_timing_summary(timing_summary),
-            "clock_alignment": {
-                "status": clock_alignment.get("status"),
-                "aggregate": clock_alignment.get("aggregate"),
-            },
-            "ffmpeg_progress": self._compact_progress_summary(progress_summary),
-            "performance": self._compact_performance_summary(performance_summary),
-            "system_audio_sync": context.get("audio_sync") or {"status": "not_used"},
-            "visual_frame_content": frame_brief,
-            "candidate_evidence_nearby": evidence[:12],
-            "raw_log_files": {
-                "progress": context.get("progress_path"),
-                "performance": context.get("performance_path"),
-                "frame_content": context.get("frame_content_path"),
-                "candidates": context.get("auto_stutter_path"),
-                "clock_alignment": context.get("clock_alignment_path"),
-                "timing_detail": context.get("timing_detail_path"),
-                "audio_sync": context.get("audio_sync_path"),
-                "source_manifest": context.get("source_manifest_path"),
-            },
-            "ai_rules": [
-                "Не считать статичную сцену техническим рывком без движения и корреляции.",
-                "Low cadence понижает статус только при непрерывном движении и технической корреляции.",
-                "Сопоставлять кандидаты с 07/08 и техническими счетчиками до вывода о причине.",
-                "Если visual_motion_test.status недостаточен, плавность по содержимому NOT VERIFIED.",
-                "Устойчивую CPU-перегрузку связывать с bounded top-process snapshots, а не только с одним peak.",
-            ],
-        }
-        try:
-            if context.get("ai_report_path"):
-                Path(context["ai_report_path"]).write_text(
-                    json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-                )
-        except Exception:
-            pass
-        try:
-            if context.get("auto_stutter_path"):
-                Path(context["auto_stutter_path"]).write_text(
-                    json.dumps({
-                        "status": (frame_content_analysis or {}).get("status"),
-                        "automatic_verdict": automatic_verdict,
-                        "analysis": (frame_content_analysis or {}).get("automatic_motion_qualified_analysis"),
-                        "moving_content_cadence_summary": frame_brief["moving_content_cadence"],
-                        "candidates": list((frame_content_analysis or {}).get("suspected_freeze_candidates") or [])[:50],
-                        "evidence_near_candidates": evidence[:20],
-                        "important_limitation": (frame_content_analysis or {}).get("important_limitation"),
-                    }, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-        except Exception:
-            pass
-        try:
-            summary_path = context.get("summary_path")
-            if summary_path:
-                compact_summary = {
-                    "recording_session_id": context.get("recording_session_id"),
-                    "app_build": APP_BUILD,
-                    "outcome": context.get("outcome"),
-                    "output_path": context.get("output_path"),
-                    "requested_fps": context.get("requested_fps"),
-                    "target_fps": context.get("effective_fps"),
-                    "automatic_status": automatic_verdict.get("status"),
-                    "visual_motion_test_status": visual_coverage.get("status"),
-                    "system_cpu_pressure_status": (
-                        ((automatic_verdict.get("diagnostic_coverage") or {}).get("system_cpu_pressure") or {}).get("status")
-                    ),
-                    "timing_status": ((timing_summary.get("timing_health") or {}).get("status")),
-                    "clock_alignment_status": clock_alignment.get("status"),
-                    "ffmpeg_dup": progress_summary.get("total_dup_frames_across_segments"),
-                    "ffmpeg_drop": progress_summary.get("total_drop_frames_across_segments"),
-                    "progress_stalls": progress_summary.get("possible_progress_stalls_count"),
-                    "steady_speed_median": progress_summary.get("steady_speed_median_after_3s"),
-                    "visual_candidate_count": frame_brief.get("candidate_count"),
-                    "low_cadence_window_count": frame_brief["moving_content_cadence"].get("low_cadence_window_count"),
-                    "strong_continuous_low_cadence_window_count": frame_brief["moving_content_cadence"].get("strong_continuous_low_cadence_window_count"),
-                    "bursty_or_stepwise_low_cadence_window_count": frame_brief["moving_content_cadence"].get("bursty_or_stepwise_low_cadence_window_count"),
-                    "system_audio_sync_status": (context.get("audio_sync") or {}).get("status"),
-                    "source_manifest": context.get("source_manifest_path"),
-                }
-                text = (
-                    "AI-ДИАГНОСТИКА SCREEN RECORDER PRO — КОРОТКАЯ КАРТА СЕССИИ\n\n"
-                    "Порядок чтения: 04 ошибки → 01 timeline → 05 окружение; для видео 06/13 → 07/08 → 09/10.\n"
-                    + json.dumps(compact_summary, ensure_ascii=False, indent=2)
-                    + "\n\nДля ChatGPT: отделяй факты от гипотез; не считай статичный контент рывком; "
-                      "предлагай минимальную правку и способ проверки.\n"
-                )
-                Path(summary_path).write_text(text, encoding="utf-8")
-        except Exception:
-            pass
-        return report
+        return diagnostic_reports._write_completed_post_diagnostics(self, context, frame_content_analysis)
 
     def cancel_post_save_diagnostics(self, reason="cancelled"):
         event = getattr(self, "post_diagnostics_cancel_event", None)
@@ -2835,7 +1639,7 @@ class SmoothnessDiagnosticsMixin:
                 event.set()
             except Exception:
                 pass
-        self.post_diagnostics_running = False
+        # A cancellation request is not proof that the worker has finished.
 
     def start_post_save_diagnostics(self, context):
         """Запускает тяжёлый анализ уже после показа пользователю сохранённого файла."""
@@ -2865,36 +1669,66 @@ class SmoothnessDiagnosticsMixin:
                 )
                 if cancel_event.is_set() or (frame_analysis or {}).get("status") == "cancelled":
                     close_reason = "post_save_diagnostics_cancelled"
+                    self.write_pending_post_diagnostics_report(context, status="cancelled")
                     self._append_post_context_event(context, "post_save_diagnostics_cancelled", {
                         "reason": "new_recording_or_application_exit",
                     })
                     return
-                self._write_completed_post_diagnostics(context, frame_analysis)
-                self._append_post_context_event(context, "post_save_diagnostics_completed", {
+                if (frame_analysis or {}).get("status") != "ok":
+                    close_reason = "post_save_diagnostics_failed"
+                report = self._write_completed_post_diagnostics(context, frame_analysis)
+                if isinstance(report, dict) and report.get("report_write_errors"):
+                    close_reason = "post_save_diagnostics_failed"
+                    self._append_post_context_event(context, "post_save_diagnostics_report_write_failed",
+                                                    {"errors": report["report_write_errors"]}, level="WARN")
+                self._append_post_context_event(context, close_reason, {
                     "visual_status": (frame_analysis or {}).get("status"),
                     "candidate_count": len(list((frame_analysis or {}).get("suspected_freeze_candidates") or [])),
                 })
             except Exception as exc:
                 close_reason = "post_save_diagnostics_failed"
+                self.write_pending_post_diagnostics_report(context, status="failed", error_text=repr(exc))
                 self._append_post_context_event(context, "post_save_diagnostics_failed", {
                     "error": repr(exc),
                     "traceback": traceback.format_exc(),
                 }, level="WARN")
             finally:
+                try:
+                    self.close_recording_problem_log_session(
+                        recording_session_id=context.get("recording_session_id"),
+                        reason=close_reason,
+                    )
+                except Exception as exc:
+                    self._append_post_context_event(context, "post_save_diagnostics_close_failed",
+                                                    {"error": repr(exc)}, level="WARN")
+                finally:
+                    if self.post_diagnostics_cancel_event is cancel_event:
+                        self.post_diagnostics_running = False
+
+        try:
+            thread = threading.Thread(
+                target=worker,
+                name=f"post_save_diagnostics_{context.get('recording_session_id')}",
+                daemon=True,
+            )
+            self.post_diagnostics_thread = thread
+            thread.start()
+        except Exception as exc:
+            cancel_event.set()
+            if self.post_diagnostics_cancel_event is cancel_event:
+                self.post_diagnostics_thread = None
+                self.post_diagnostics_running = False
+            self.write_pending_post_diagnostics_report(context, status="failed", error_text=repr(exc))
+            self._append_post_context_event(context, "post_save_diagnostics_failed",
+                                            {"error": repr(exc), "traceback": traceback.format_exc()}, level="WARN")
+            try:
                 self.close_recording_problem_log_session(
                     recording_session_id=context.get("recording_session_id"),
-                    reason=close_reason,
+                    reason="post_save_diagnostics_failed",
                 )
-                if self.post_diagnostics_cancel_event is cancel_event:
-                    self.post_diagnostics_running = False
-
-        thread = threading.Thread(
-            target=worker,
-            name=f"post_save_diagnostics_{context.get('recording_session_id')}",
-            daemon=True,
-        )
-        self.post_diagnostics_thread = thread
-        thread.start()
+            except Exception as close_exc:
+                self._append_post_context_event(context, "post_save_diagnostics_close_failed",
+                                                {"error": repr(close_exc)}, level="WARN")
 
     def write_ai_smoothness_report(
 
@@ -2905,155 +1739,4 @@ class SmoothnessDiagnosticsMixin:
         error_text=None,
     ):
         """Пишет единый JSON, рассчитанный на прямой разбор ChatGPT 5.6 SOL."""
-        try:
-            if not self.session_ai_smoothness_path:
-                return None
-            progress_summary = self.summarize_ffmpeg_progress()
-            performance_summary = self.summarize_performance_samples()
-            timing_summary = timing_summary or self.last_video_timing_summary
-            frame_content_analysis = frame_content_analysis or self.last_frame_content_analysis
-            first_frame_delay = None
-            try:
-                if self.recording_first_frame_perf is not None and self.recording_start_requested_perf is not None:
-                    first_frame_delay = float(self.recording_first_frame_perf) - float(self.recording_start_requested_perf)
-            except Exception:
-                pass
-            clock_alignment = self.summarize_capture_clock_alignment()
-            automatic_evidence = self._automatic_evidence_around_candidates(frame_content_analysis)
-            automatic_verdict = self.build_automatic_smoothness_verdict(
-                timing_summary,
-                frame_content_analysis,
-                progress_summary,
-                performance_summary,
-                clock_alignment=clock_alignment,
-                candidate_evidence=automatic_evidence,
-            )
-            report = {
-                "schema": DIAGNOSTIC_SCHEMA,
-                "schema_purpose": (
-                    "Автоматически сопоставить тайминг, содержимое готовых кадров, "
-                    "FFmpeg progress и нагрузку системы без ручной кнопки метки."
-                ),
-                "ai_target": "ChatGPT 5.6 Thinking / SOL",
-                "app_build": APP_BUILD,
-                "video_timing_strategy": {
-                    "ddagrab": (
-                        "poll at up to 2x output FPS + arrival-wallclock setpts + "
-                        "single fps filter + finite offline stop-frame on proven access loss + "
-                        "fps_mode=passthrough"
-                    ),
-                    "gdigrab": "single fps filter using source PTS + settb + setpts=PTS-STARTPTS + fps_mode=passthrough",
-                    "goal": "preserve real wall-clock duration while producing one monotonic CFR timeline",
-                    "forbidden_regression": "setpts=N*ticks without a preceding source-clock fps normalizer",
-                },
-                "generated_at": datetime.now().isoformat(timespec="milliseconds"),
-                "outcome": outcome,
-                "error_text": error_text,
-                "analysis_rules_for_ai": [
-                    "Не считать ровные PTS доказательством плавного изображения.",
-                    "Отделять стартовую задержку от потери кадров в середине записи.",
-                    "Не считать статичный интервал техническим рывком без совпадения с progress/PTS/dup/drop/нагрузкой или без просмотра файла.",
-                    "Сопоставлять все аномалии по video_time/perf_counter/wall_time.",
-                    "Считать устойчивый абсолютный дрейф media_to_wall более 1.5% проблемой временной шкалы, даже при ровных PTS.",
-                    "Для каждой причины указывать доказательства, контраргументы и уверенность в процентах.",
-                ],
-                "session": {
-                    "recording_session_id": self.recording_session_id,
-                    "capture_backend": self.recording_capture_backend,
-                    "requested_fps": self.recording_requested_fps,
-                    "effective_fps": self.recording_effective_fps,
-                    "monitor_refresh_hz": self.recording_refresh_hz,
-                    "ddagrab_poll_fps": self.recording_ddagrab_poll_fps,
-                    "capture_region": self.capture_region,
-                    "ffmpeg_pid": self.recording_ffmpeg_pid,
-                    "ffmpeg_command": self.recording_ffmpeg_command,
-                    "record_button_to_first_frame_seconds": round(first_frame_delay, 6)
-                    if first_frame_delay is not None else None,
-                    "active_media_seconds_counter": self.recorded_seconds,
-                    "active_capture_wall_seconds_counter": self.recorded_wall_seconds,
-                    "output_path": str(self.output_path) if self.output_path else None,
-                    "settings": self.recording_settings_snapshot or {},
-                    "runtime": self.collect_basic_runtime_info(),
-                },
-                "timing_and_container_analysis": timing_summary,
-                "visual_frame_content_analysis": frame_content_analysis,
-                "ffmpeg_progress_summary": progress_summary,
-                "system_performance_summary": performance_summary,
-                "system_audio_sync": self.summarize_python_loopback_audio_sync(),
-                "ffmpeg_progress_clock_alignment": clock_alignment,
-                "timing_strategy_validation": {
-                    "expected_media_to_wall_ratio": 1.0,
-                    "acceptable_absolute_drift_percent": 1.5,
-                    "status": clock_alignment.get("status"),
-                    "actual_media_to_wall_ratio": (clock_alignment.get("aggregate") or {}).get("media_to_wall_ratio"),
-                    "actual_timeline_lag_vs_wall_percent": (clock_alignment.get("aggregate") or {}).get("timeline_lag_vs_wall_percent"),
-                    "passes_source_clock_preservation_check": clock_alignment.get("status") == "clocks_aligned",
-                },
-                "automatic_smoothness_verdict": automatic_verdict,
-                "automatic_stutter_candidate_evidence": automatic_evidence,
-                "raw_log_files": {
-                    "ffmpeg_progress_jsonl": str(self.session_ffmpeg_progress_path),
-                    "system_performance_jsonl": str(self.session_performance_path),
-                    "automatic_stutter_candidates_json": str(self.session_auto_stutter_path),
-                    "frame_content_json": str(self.session_frame_content_path),
-                    "source_manifest": str(getattr(self, "session_source_manifest_path", None)),
-                    "source_code_snapshot_on_error": str(self.session_source_snapshot_path),
-                    "ready_ai_prompt": str(self.session_ai_prompt_path),
-                    "clock_alignment_json": str(self.session_clock_alignment_path),
-                    "ffmpeg_command_and_stderr": str(self.session_ffmpeg_path),
-                    "recording_text_log": str(self.current_log_path),
-                    "coreaudio_sync_json": str(getattr(self, "session_audio_sync_path", None)),
-                },
-                "known_limits": [
-                    "Даже motion-qualified кандидат не является абсолютным доказательством: приложение или видео могли законно остановить движение.",
-                    "nvidia-smi is sampled only every 15 seconds to avoid adding recording load.",
-                    "If psutil is unavailable, CPU/process/disk metrics are less detailed.",
-                    "Player/display judder can exist even when the encoded file cadence is correct; compare in multiple players.",
-                    "CoreAudio recovery считается проверенным только когда recovery_path_exercised=true в файле 15.",
-                ],
-            }
-            self.last_ai_smoothness_report = report
-            self.session_ai_smoothness_path.write_text(
-                json.dumps(self._safe_log_value(report, max_text=50000), ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            if self.session_clock_alignment_path:
-                self.session_clock_alignment_path.write_text(
-                    json.dumps(clock_alignment, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-            if self.session_auto_stutter_path:
-                self.session_auto_stutter_path.write_text(
-                    json.dumps({
-                        "status": "ok",
-                        "automatic_verdict": automatic_verdict,
-                        "analysis": (frame_content_analysis or {}).get(
-                            "automatic_motion_qualified_analysis"
-                        ),
-                        "moving_content_cadence_analysis": (
-                            frame_content_analysis or {}
-                        ).get("moving_content_cadence_analysis"),
-                        "candidates": (frame_content_analysis or {}).get(
-                            "suspected_freeze_candidates"
-                        ) or [],
-                        "evidence_near_candidates": automatic_evidence,
-                        "important_limitation": (frame_content_analysis or {}).get(
-                            "important_limitation"
-                        ),
-                    }, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-            self.problem_log_event("ai_smoothness_report_written", {
-                "path": self.session_ai_smoothness_path,
-                "outcome": outcome,
-                "automatic_candidate_count": len(
-                    list((frame_content_analysis or {}).get("suspected_freeze_candidates") or [])
-                ),
-                "progress_sample_count": progress_summary.get("sample_count"),
-                "performance_sample_count": performance_summary.get("sample_count"),
-                "clock_alignment_status": clock_alignment.get("status"),
-            })
-            return report
-        except Exception as exc:
-            self.log_exception("write_ai_smoothness_report", exc)
-            return None
+        return diagnostic_reports.write_ai_smoothness_report(self, timing_summary, frame_content_analysis, outcome, error_text)

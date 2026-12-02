@@ -8,8 +8,8 @@
 
 ```powershell
 git status
-git add .
-git commit -m "Стабильная версия перед <задача>"
+git diff
+# При согласованном коммите: git add -- <только согласованные файлы>
 ```
 
 Runtime-папки должны быть исключены `.gitignore`.
@@ -58,23 +58,23 @@ tests/test_<subsystem>.py
 
 ## Обязательные команды
 
-Перед импортом или запуском проверок соблюдай
-[контракт изоляции](../agents/VERIFICATION_EXECUTION.md).
-Команды ниже выполняются в подготовленной копии исходников.
+Перед импортом или запуском проверок соблюдай [контракт изоляции](../agents/VERIFICATION_EXECUTION.md).
 
+Из корня проекта:
 ```powershell
-python verify_project.py
-python -m compileall .
-python -c "from screen_recorder.app import ScreenRecorderProWin11; from screen_recorder.shared import APP_BUILD; print(APP_BUILD)"
-python verify_start_save_failures.py
+python scripts/check_project.py --full
+python scripts/check_project.py --quick
+python scripts/check_project.py --ui
+python scripts/check_project.py --audio
+python scripts/check_project.py --windows --nvenc  # синтетический тест GPU, не запись рабочего стола
+python scripts/generate_code_map.py
+python scripts/generate_code_map.py --check
+python scripts/check_docs.py
+python scripts/audit_silent_exceptions.py --generate --limit 1
+python scripts/audit_silent_exceptions.py --check
 ```
 
-Если используется venv:
-
-```powershell
-.\.venv\Scripts\python.exe verify_project.py
-.\.venv\Scripts\python.exe -m compileall .
-```
+`--windows` запускает полный автоматический набор на Windows, а не live-запись. Для интеграционных тестов можно указать `--ffmpeg C:/ffmpeg/bin/ffmpeg.exe`. Runner сохраняет отчёт и журналы в новой папке work/verification-*, проверяет совпадение исходных SHA-256 до/после и не копирует пользовательские данные. PASS, FAIL, NOT_VERIFIED различаются. Для запуска отдельного verify*.py вручную используй подготовленную source-копию, а не рабочую папку. Матрица: [TEST_MATRIX.md](TEST_MATRIX.md).
 
 ## Проверки FFmpeg-окружения на Windows
 
@@ -320,3 +320,9 @@ Codex должен сообщить:
 затем записать 30–60 секунд движения со звуком, паузой и продолжением. Проверить
 готовое видео и отсутствие оставшегося процесса записи. При ошибке сохранить
 папку текущей записи из `Логи проблем`, временные сегменты и `.pending` кандидат.
+
+## Дополнительные сценарии v61
+
+`verify_modular_contracts.py` проверяет MRO/совместимые фасады, frozen snapshot и все 32 сочетания флагов паузы. `verify_audio_recovery.py` проверяет повторные HRESULT invalidation, тайм-аут, остановку в reconnect и сохранение WAV при fatal error. Они входят в общий runner и тематические режимы.
+
+Live-тесты: одно непрозрачное полноэкранное тестовое окно с движением; 72 FPS при 144 Гц, пауза после 60 секунд, продолжение ещё 60 секунд. Подтвердить FFprobe, полный decode, отчёты 09/10/13/14. При тесте со звуком использовать только контролируемый тестовый сигнал, проверять отдельно вход микрофона и выход loopback; факт открытия устройства не доказывает слышимый сигнал. Физический hotplug не заменять программной инъекцией HRESULT. Реестр Run тестировать с уникальным временным значением либо с сохранением/восстановлением исходной записи. Не перезагружать Windows ради smoke.
