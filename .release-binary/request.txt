@@ -2,3 +2,4 @@ ZeTer Screen Recorder v104 Windows x64
 Build: 2026-12-02-about-branding-v104
 Artifact: ZeTer-Screen-Recorder.exe
 Requested: 2026-12-02
+Retry: synthetic stop validation checked against FFmpeg 9.1.

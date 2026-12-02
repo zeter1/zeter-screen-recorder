@@ -130,12 +130,17 @@ def static_checks():
 def stop_check(root, ffmpeg, with_audio):
     app = harness(root, ffmpeg)
     output = root / f"stop_{with_audio}.mp4"
-    video_source = "testsrc2=s=160x96:r=30" + (":d=0.8" if with_audio else "")
+    video_duration = 0.8
+    video_source = "testsrc2=s=160x96:r=30" + (f":d={video_duration}" if with_audio else "")
+    video_filter = app.build_smooth_video_filter(30, True, capture_backend="ddagrab")
     command = [str(ffmpeg), "-hide_banner", "-loglevel", "warning", "-stats_period", "0.1",
                "-progress", "pipe:1", "-re", "-f", "lavfi", "-i", video_source]
     if with_audio:
         command += ["-re", "-f", "lavfi", "-i", "sine=frequency=600:sample_rate=48000"]
-    command += ["-vf", app.build_smooth_video_filter(30, True, capture_backend="ddagrab"),
+        # A finite lavfi source can deliver video frames in bursts. Preserve its
+        # timestamps so FFmpeg's wall-clock CFR does not collapse those frames.
+        video_filter = video_filter.replace("setpts=RTCTIME-RTCSTART", "setpts=PTS-STARTPTS", 1)
+    command += ["-vf", video_filter,
                 "-c:v", "libx264", "-preset", "ultrafast", "-bf", "0", "-g", "120",
                 "-fps_mode", "passthrough", "-c:a", "aac"]
     app.append_segment_container_options(command, output)
@@ -151,18 +156,23 @@ def stop_check(root, ffmpeg, with_audio):
     app.start_ffmpeg_stderr_reader(process, root / f"stderr_{with_audio}.log", output, "ddagrab", 1)
     try:
         deadline = time.perf_counter() + 6
-        while (app.current_segment_last_video_frame_value or 0) < 10:
-            assert process.poll() is None and time.perf_counter() < deadline, "first-frame timeout"
+        while ((app.current_segment_last_video_frame_value or 0) < 10
+               or (with_audio and app.current_segment_media_seconds < video_duration + 0.3)):
+            assert process.poll() is None and time.perf_counter() < deadline, (
+                "FFmpeg progress did not reach the stop condition",
+                process.poll(), app.current_segment_last_video_frame_value, app.current_segment_media_seconds,
+            )
             time.sleep(0.03)
-        if with_audio:
-            # Allow finite video input to end; microphone-like input remains live.
-            time.sleep(0.9)
         stopped = time.perf_counter()
         app.stop_current_segment()
         elapsed = time.perf_counter() - stopped
         assert process.returncode == 0 and elapsed < 4.0, (process.returncode, elapsed)
         app.validate_media_file(output)
-        decoded = checked(app, ["-i", str(output), "-map", "0:v:0", "-f", "null", "-"])
+        if with_audio:
+            timing = app.probe_av_stream_timing(output)
+            assert abs(timing["video_duration"] - video_duration) < 0.1, timing
+            assert timing["audio_end"] > timing["video_end"] + 0.1, timing
+        checked(app, ["-i", str(output), "-map", "0:v:0", "-f", "null", "-"])
         assert not app.child_processes
         for thread in app.recording_progress_threads:
             thread.join(timeout=1)
