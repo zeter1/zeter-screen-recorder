@@ -2,9 +2,9 @@
 
 # ZeTer Screen Recorder
 
-**ZeTer Screen Recorder** is an advanced Windows application for screen recording and screenshots. It is written in Python and uses FFmpeg, Desktop Duplication, NVENC, system-audio capture, global hotkeys, and a dedicated diagnostics layer.
+**ZeTer Screen Recorder** records your screen and takes screenshots on Windows. Capture an entire monitor or a selected area, record system audio and your microphone, and pause and resume without splitting the final video. Use global hotkeys to control recording without switching back to the app.
 
-The application is designed for stable long-running capture: it manages FFmpeg child processes, recovers from selected failure modes, handles multiple audio sources, and preserves useful diagnostics when something goes wrong.
+Select a region for a screenshot and mark it up with arrows or freehand drawings right in the app. ZeTer Screen Recorder uses FFmpeg and supports NVIDIA NVENC hardware encoding. If you don't have a compatible GPU, you can encode video on your CPU.
 
 ## Download and run on Windows
 
