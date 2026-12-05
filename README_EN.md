@@ -1,14 +1,26 @@
-**Язык / Language:** [Русский](README.md) · **English**
-
 # ZeTer Screen Recorder
 
-[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?logo=windows)](https://github.com/zeter1/zeter-screen-recorder/releases)
-[![GitHub release](https://img.shields.io/github/v/release/zeter1/zeter-screen-recorder?label=release)](https://github.com/zeter1/zeter-screen-recorder/releases/latest)
+**Record your screen. Show what matters. Share the result.**
+
+ZeTer Screen Recorder is a portable Windows app that combines screen and audio recording, annotated screenshots, and video export tools. Use it for tutorials, software demonstrations, and bug reports.
+
+[Русский](README.md) · **English**
+
+[![Download for Windows x64](https://img.shields.io/badge/Download-EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-64748b?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases)
 [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
 
-**Screen recording, audio capture and screenshots on Windows — in one portable app.** Record a monitor or selected region, include microphone and system audio, control recording with hotkeys, annotate screenshots and process finished videos.
+**[Download for Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
-**[Download EXE for Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
+[Quick start](#quick-start) · [Features](#features) · [Interface](#screenshots) · [Hotkeys](#hotkeys) · [Development](#development) · [Support](#support)
+
+[![ZeTer Screen Recorder v104 main window with monitor or region selection, audio inputs and recording controls](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
+
+*The v104 main window — select a capture source, check audio levels, and start recording.*
+
+**Interface language:** the v104 interface and most internal documentation are in Russian. This English README is a guide, not a claim of English UI localization.
+
+<a id="quick-start"></a>
 
 ## Quick start
 
@@ -35,19 +47,19 @@ Compare the calculated hash with the `sha256=` field in the file. A match verifi
 
 </details>
 
-## Screenshots
-
-| Screen recording | Recent recordings |
-| --- | --- |
-| [![Monitor, region and audio selection](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png) | [![Recording history](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png) |
-
-| Settings | About |
-| --- | --- |
-| [![Quality and control settings](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png) | [![Version and developer contacts](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png) |
-
-*Version v104 interface; later builds may look different. Click an image to enlarge it.*
+<a id="features"></a>
 
 ## Features
+
+### Use cases
+
+| Scenario | Useful tools |
+| --- | --- |
+| Tutorial | Microphone, cursor highlighting, annotations and webcam preview |
+| Software demo | Region capture, system audio, pause and resume |
+| Bug report | Short recording or annotated screenshot; diagnostic logs when needed |
+
+### Core tools
 
 | Area | Capabilities |
 | --- | --- |
@@ -57,10 +69,27 @@ Compare the calculated hash with the `sha256=` field in the file. A match verifi
 | Audio | Microphone and Windows system audio, level check; fallback CoreAudio loopback |
 | Screenshots | Frozen-desktop region selection, arrows and freehand drawing, copy to clipboard |
 | Controls | Configurable global hotkeys, floating panel, countdown, automatic stop, tray and Windows autostart |
+| Settings | Quality presets, searchable options, recording size estimate, cursor visibility, size and highlighting |
 | Extras | On-screen annotations and webcam preview |
 | Recent recordings | History, open video and folder, hide entries without deleting the media, delete via Recycle Bin |
 | Output processing | Trim start/end, precise H.264/AAC MP4 trim export, GIF creation without overwriting the original video |
 | Diagnostics | FFmpeg, timing, smoothness, audio and process-shutdown logs |
+
+<a id="screenshots"></a>
+
+## Application interface
+
+| Recent recordings | Settings |
+| --- | --- |
+| [![Recording history and video actions](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png) | [![Quality and control settings](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png) |
+
+**About** — app version and developer contacts.
+
+[![About tab](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png)
+
+*Screenshots from v104. Click any image to enlarge it.*
+
+<a id="hotkeys"></a>
 
 ## Hotkeys
 
@@ -71,9 +100,16 @@ Defaults for a new configuration; configurable in Settings.
 | Start / stop recording | `Ctrl+Shift+R` |
 | Pause / resume | `Ctrl+Alt+P` |
 | Region screenshot | `F10` |
-| Paste screenshot from clipboard | `Ctrl+V` |
 
 Native Print Screen handling is also available when configured. If another application uses the same shortcut, change it in Settings.
+
+### Take a screenshot
+
+Press `F10` (or your configured shortcut), select a region on the frozen desktop, add arrows or freehand drawings if needed, and copy the image to the clipboard. Paste it with `Ctrl+V` into a compatible app.
+
+### Process a recording
+
+After saving, open Recent recordings. The latest-video card's additional actions menu offers end trimming, precise MP4 trimming, and GIF export. Exports create separate files without overwriting the original recording.
 
 ## Troubleshooting
 
@@ -86,6 +122,8 @@ Native Print Screen handling is also available when configured. If another appli
 | Stutter or A/V sync issues | Reduce FPS/load, check monitor refresh rate and collect a diagnostic report |
 
 See [troubleshooting](Docs/08_TROUBLESHOOTING.md), [known limitations](Docs/KNOWN_ISSUES.md) and [support](SUPPORT.md).
+
+<a id="development"></a>
 
 ## Run from source
 
@@ -130,6 +168,13 @@ This is a simplified diagram: the primary optimized path uses `ddagrab + NVENC` 
 | [scripts/](scripts/), `verify_*.py` | Build, validation and regression checks |
 | [Docs/](Docs/README.md) | Architecture contracts and guides |
 
+### Engineering decisions
+
+- **Video pipeline:** one CFR mechanism, wall-clock timestamps, and no `hwdownload` on the optimized `ddagrab + NVENC` path.
+- **Responsive UI:** capture, export and diagnostic work is separated from the Tk thread, with managed result delivery.
+- **Data safety:** recording segments, controlled finalization, original-file protection and atomic settings/history writes.
+- **Recovery:** dedicated paths handle certain capture failures; audio missed during an interruption cannot be reconstructed.
+
 ## Verification and EXE build
 
 In the Python 3.13 environment from the previous section:
@@ -167,11 +212,15 @@ Most internal documentation is in Russian.
 - [Development and testing](Docs/07_DEVELOPMENT_AND_TESTING.md) · [Release checklist](Docs/09_RELEASE_CHECKLIST.md)
 - [AGENTS.md](AGENTS.md) · [AI task router](Docs/AI_TASK_ROUTER.md) — required rules for ChatGPT/Codex and developers.
 
+<a id="support"></a>
+
 ## Support, privacy and license
 
 - [Open an issue](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose) — include the version, Windows version, GPU, recording settings and reproduction steps.
 - [SUPPORT.md](SUPPORT.md) — diagnostic data to include.
 - [SECURITY.md](SECURITY.md) — vulnerability reporting and privacy guidance. Remove personal paths, device information and sensitive values from logs before sharing; do not publish private recordings.
+
+Recordings, screenshots and logs may contain sensitive information. Screenshots are copied to the system clipboard; check the content before pasting or sharing.
 
 Source code is published for inspection and portfolio review. No open-source license is granted; public visibility does not imply permission to freely redistribute or modify the project.
 
