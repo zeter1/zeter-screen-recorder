@@ -1,28 +1,31 @@
 # ZeTer Screen Recorder
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Docs/branding/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="Docs/branding/banner-light.svg">
+  <img alt="ZeTer Screen Recorder — product banner with recording mark and audio waveform" src="Docs/branding/banner-light.svg" width="960">
+</picture>
+
 **Record your screen. Show what matters. Share the result.**
 
 ZeTer Screen Recorder is a portable Windows app that combines screen and audio recording, annotated screenshots, and video export tools. Use it for tutorials, software demonstrations, and bug reports.
 
 [Русский](README.md) · **English**
 
-[![Download for Windows x64](https://img.shields.io/badge/Download-EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-64748b?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases)
 [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
 
-**[Download for Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
+**[Download EXE · Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
 [Quick start](#quick-start) · [Features](#features) · [Interface](#screenshots) · [Hotkeys](#hotkeys) · [Development](#development) · [Support](#support)
-
-[![ZeTer Screen Recorder v104 main window with monitor or region selection, audio inputs and recording controls](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
-
-*The v104 main window — select a capture source, check audio levels, and start recording.*
 
 **Interface language:** the v104 interface and most internal documentation are in Russian. This English README is a guide, not a claim of English UI localization.
 
 <a id="quick-start"></a>
 
 ## Quick start
+
+Portable build · Python and FFmpeg are included.
 
 1. Download `ZeTer-Screen-Recorder.exe` from the [latest stable release](https://github.com/zeter1/zeter-screen-recorder/releases/latest) (Assets). No separate Python or FFmpeg installation is required.
 2. Run the EXE from a writable folder. In the screen recording tab, choose a monitor or region, audio sources and output folder.
@@ -78,6 +81,10 @@ Compare the calculated hash with the `sha256=` field in the file. A match verifi
 <a id="screenshots"></a>
 
 ## Application interface
+
+[![ZeTer Screen Recorder v104 main window with monitor or region selection, audio inputs and recording controls](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
+
+*The v104 main window — select a capture source, check audio levels, and start recording.*
 
 | Recent recordings | Settings |
 | --- | --- |
@@ -145,14 +152,19 @@ Alternative entry point: `python "ZeTer Screen Recorder.py"` (in an activated en
 
 Python, Tkinter/ttk, FFmpeg/FFprobe, WinAPI and NVIDIA NVENC; Pillow, NumPy, OpenCV, pystray and other dependencies are listed in [requirements.txt](requirements.txt).
 
-```text
-Desktop Duplication (ddagrab) / GDI
-  -> capture + timestamps
-  -> CFR normalization
-  -> NVIDIA NVENC / CPU x264 or x265
-  -> recording segments + audio
-  -> validation / finalization -> MP4, MKV, AVI or MOV
+```mermaid
+flowchart TD
+    V["Screen / selected region"] --> B["FFmpeg: ddagrab or gdigrab"]
+    B --> T["Video frames and timestamps"]
+    T --> E["NVENC or CPU x264/x265"]
+    E --> S["Recording segments"]
+    A["Microphone / system audio"] --> L["FFmpeg or CoreAudio loopback"]
+    L --> S
+    S --> F["Validation and finalization"]
+    F --> O["MP4 / MKV / AVI / MOV"]
 ```
+
+The diagram shows the overall media path: screen → encoding → segments; microphone and system audio are processed in parallel. FFmpeg mixes audio during recording or adds the saved WAV when CoreAudio fallback is used. Stopping triggers validation and finalization.
 
 This is a simplified diagram: the primary optimized path uses `ddagrab + NVENC` with wall-clock timestamps; audio and segment recovery have separate contracts. DXcam is disabled in the current configuration.
 
@@ -226,5 +238,7 @@ Source code is published for inspection and portfolio review. No open-source lic
 
 ## Developer contacts
 
+Dmitry Kolesnichenko · [GitHub](https://github.com/zeter1) · [SVG logo](Docs/branding/logo.svg)
+
 - [Email](mailto:zeter11@gmail.com) · [Telegram](https://t.me/zeter1) · [Telegram group](https://t.me/zeterchat) · [Website](https://dkoles.com/)
-- [LinkedIn](https://www.linkedin.com/in/zeter/) · [GitHub](https://github.com/zeter1) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)
+- [LinkedIn](https://www.linkedin.com/in/zeter/) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)

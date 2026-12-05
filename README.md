@@ -1,26 +1,29 @@
 # ZeTer Screen Recorder
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Docs/branding/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="Docs/branding/banner-light.svg">
+  <img alt="ZeTer Screen Recorder — фирменный баннер с символом записи и звуковой волной" src="Docs/branding/banner-light.svg" width="960">
+</picture>
+
 **Записывайте экран. Объясняйте наглядно. Делитесь результатом.**
 
 ZeTer Screen Recorder — переносимое приложение для Windows, которое объединяет запись экрана со звуком, скриншоты с разметкой и обработку готового видео. Подходит для видеоинструкций, демонстраций программ и фиксации ошибок.
 
 **Русский** · [English](README_EN.md)
 
-[![Скачать для Windows x64](https://img.shields.io/badge/Download-EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-64748b?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases)
 [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
 
-**[Скачать для Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [Все релизы](https://github.com/zeter1/zeter-screen-recorder/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
+**[Скачать EXE · Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [Все релизы](https://github.com/zeter1/zeter-screen-recorder/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
 [Быстрый старт](#quick-start) · [Возможности](#features) · [Интерфейс](#screenshots) · [Горячие клавиши](#hotkeys) · [Разработка](#development) · [Поддержка](#support)
-
-[![Главное окно ZeTer Screen Recorder v104: выбор монитора или области, источники звука и управление записью](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
-
-*Главное окно v104 — выберите, что записать, проверьте звук и начните запись.*
 
 <a id="quick-start"></a>
 
 ## Быстрый старт
+
+Переносимая сборка · Python и FFmpeg уже включены.
 
 1. Скачайте `ZeTer-Screen-Recorder.exe` из [последнего стабильного релиза](https://github.com/zeter1/zeter-screen-recorder/releases/latest) (Assets). Устанавливать Python и FFmpeg отдельно не нужно.
 2. Запустите EXE из доступной для записи папки. На вкладке «Запись экрана» выберите монитор или область, источники звука и папку сохранения.
@@ -76,6 +79,10 @@ Get-Content .\ZeTer-Screen-Recorder.sha256.txt
 <a id="screenshots"></a>
 
 ## Интерфейс программы
+
+[![Главное окно ZeTer Screen Recorder v104: выбор монитора или области, источники звука и управление записью](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
+
+*Главное окно v104 — выберите, что записать, проверьте звук и начните запись.*
 
 | Последние записи | Настройки |
 | --- | --- |
@@ -143,14 +150,19 @@ ffprobe -version
 
 Python, Tkinter/ttk, FFmpeg/FFprobe, WinAPI, NVIDIA NVENC; Pillow, NumPy, OpenCV, pystray и другие зависимости перечислены в [requirements.txt](requirements.txt).
 
-```text
-Desktop Duplication (ddagrab) / GDI
-  -> capture + timestamps
-  -> CFR normalization
-  -> NVIDIA NVENC / CPU x264 or x265
-  -> recording segments + audio
-  -> validation / finalization -> MP4, MKV, AVI or MOV
+```mermaid
+flowchart TD
+    V["Экран / выбранная область"] --> B["FFmpeg: ddagrab или gdigrab"]
+    B --> T["Видеокадры и временная шкала"]
+    T --> E["NVENC или CPU x264/x265"]
+    E --> S["Сегменты записи"]
+    A["Микрофон / системный звук"] --> L["FFmpeg или CoreAudio loopback"]
+    L --> S
+    S --> F["Проверка и финализация"]
+    F --> O["MP4 / MKV / AVI / MOV"]
 ```
+
+Схема показывает общий путь медиа: экран → кодирование → сегменты; микрофон и системный звук обрабатываются параллельно. FFmpeg смешивает звук при записи либо подключает сохранённый WAV при CoreAudio fallback. После остановки выполняются проверка и финализация.
 
 Это упрощённая схема: основной оптимизированный путь использует `ddagrab + NVENC` с временными метками по реальному времени; аудио и восстановление сегментов имеют отдельные контракты. DXcam в текущей конфигурации отключён.
 
@@ -222,5 +234,7 @@ GitHub Actions запускает проверки на Windows с Python 3.12 �
 
 ## Контакты для связи
 
+Дмитрий Колесниченко · [GitHub](https://github.com/zeter1) · [Логотип SVG](Docs/branding/logo.svg)
+
 - [Email](mailto:zeter11@gmail.com) · [Telegram](https://t.me/zeter1) · [Telegram-группа](https://t.me/zeterchat) · [Сайт](https://dkoles.com/)
-- [LinkedIn](https://www.linkedin.com/in/zeter/) · [GitHub](https://github.com/zeter1) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)
+- [LinkedIn](https://www.linkedin.com/in/zeter/) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)
