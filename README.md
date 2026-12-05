@@ -175,7 +175,7 @@ flowchart TD
 | [screen_recorder/recording_state.py](screen_recorder/recording_state.py), [recording_files.py](screen_recorder/recording_files.py) | Состояние и файлы записи |
 | [screen_recorder/gui_dispatch.py](screen_recorder/gui_dispatch.py), [background_jobs.py](screen_recorder/background_jobs.py) | Доставка результатов в GUI и фоновые задачи |
 | [screen_recorder/media_export.py](screen_recorder/media_export.py), [history_repository.py](screen_recorder/history_repository.py) | Экспорт и история |
-| [scripts/](scripts/), `verify_*.py` | Сборка, проверки и регрессии |
+| [scripts/](scripts/), [tests/](tests/) | Сборка, проверки и регрессии |
 | [Docs/](Docs/README.md) | Архитектурные контракты и инструкции |
 
 ### Инженерные решения

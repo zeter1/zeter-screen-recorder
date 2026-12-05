@@ -177,7 +177,7 @@ This is a simplified diagram: the primary optimized path uses `ddagrab + NVENC` 
 | [screen_recorder/recording_state.py](screen_recorder/recording_state.py), [recording_files.py](screen_recorder/recording_files.py) | Recording state and files |
 | [screen_recorder/gui_dispatch.py](screen_recorder/gui_dispatch.py), [background_jobs.py](screen_recorder/background_jobs.py) | GUI result delivery and background jobs |
 | [screen_recorder/media_export.py](screen_recorder/media_export.py), [history_repository.py](screen_recorder/history_repository.py) | Export and history |
-| [scripts/](scripts/), `verify_*.py` | Build, validation and regression checks |
+| [scripts/](scripts/), [tests/](tests/) | Build, validation and regression checks |
 | [Docs/](Docs/README.md) | Architecture contracts and guides |
 
 ### Engineering decisions

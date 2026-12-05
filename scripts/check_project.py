@@ -35,8 +35,8 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def source_files(root: Path) -> list[Path]:
-    candidates = [root / "main.py", root / "ZeTer Screen Recorder.py"] + list(root.glob("verify*.py"))
+def source_files(root: Path, *, legacy_execution: bool = False) -> list[Path]:
+    candidates = [root / "main.py", root / "ZeTer Screen Recorder.py"] + list((root if legacy_execution else root / "tests").glob("verify_*.py"))
     candidates += list((root / "screen_recorder").rglob("*.py"))
     candidates += list((root / "scripts").glob("*.py"))
     candidates += [root / "Docs" / "architecture_contract.json"]
@@ -77,6 +77,7 @@ def main() -> int:
     modes = parser.add_mutually_exclusive_group()
     for mode in ("full", "quick", "windows", "audio", "ui"):
         modes.add_argument("--" + mode, action="store_const", const=mode, dest="mode")
+    parser.add_argument("--test", action="append", metavar="VERIFY_FILE", help="run a named test in isolation; repeat to select multiple")
     parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg"))
     parser.add_argument("--nvenc", action="store_true", help="also run synthetic NVENC recovery integration")
     parser.add_argument("--gui-smoke", action="store_true", help="opt-in isolated real Tk smoke without hooks, capture or autorun")
@@ -87,6 +88,8 @@ def main() -> int:
         parser.error("--coverage requires coverage (install requirements-dev.txt)")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.test and args.mode:
+        parser.error("--test cannot be combined with a suite")
     mode = args.mode or "full"
     if mode == "windows" and os.name != "nt":
         parser.error("--windows requires Windows")
@@ -104,8 +107,15 @@ def main() -> int:
     mapping = {p.relative_to(ROOT): digest(p) for p in source_files(ROOT)}
     if not mapping:
         raise RuntimeError("No sources found")
+    # Preserve the legacy test import/file layout only inside the disposable copy.
+    # The tracked tests remain byte-for-byte unchanged in tests/.
+    def execution_rel(rel: Path) -> Path:
+        return Path(rel.name) if rel.parts[0] == "tests" else rel
+    flattened = {execution_rel(rel): expected for rel, expected in mapping.items()}
+    if len(flattened) != len(mapping):
+        raise RuntimeError("Colliding source paths in isolated execution layout")
     for rel, expected in mapping.items():
-        dest = copy / rel
+        dest = copy / execution_rel(rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.exists():
             raise RuntimeError(f"Destination exists: {rel}")
@@ -118,7 +128,12 @@ def main() -> int:
         ("compileall", [sys.executable, "-m", "compileall", "-q", "."]),
     ]
     names = sorted(p.name for p in copy.glob("verify*.py"))
-    if mode in SUITES:
+    if args.test:
+        available = set(names)
+        names = list(dict.fromkeys(args.test))
+        if any(name not in available for name in names):
+            parser.error("--test expects an existing verify_*.py basename")
+    elif mode in SUITES:
         names = list(SUITES[mode])
     if not names or any(not (copy / name).is_file() for name in names):
         raise RuntimeError(f"Missing verification scripts: {names}")
@@ -197,9 +212,9 @@ def main() -> int:
             coverage_result.update(totals=totals, report="coverage.json")
         print("COVERAGE:", coverage_result, flush=True)
     current = {p.relative_to(ROOT): digest(p) for p in source_files(ROOT)}
-    copied = {p.relative_to(copy): digest(p) for p in source_files(copy)}
-    hashes_match = mapping == current == copied
-    report = {"build": build, "mode": mode, "python": sys.version, "platform": sys.platform, "nvenc_requested": args.nvenc,
+    copied = {p.relative_to(copy): digest(p) for p in source_files(copy, legacy_execution=True)}
+    hashes_match = mapping == current and flattened == copied
+    report = {"build": build, "mode": "selected" if args.test else mode, "python": sys.version, "platform": sys.platform, "nvenc_requested": args.nvenc,
               "hashes_match": hashes_match, "gui_smoke_requested": args.gui_smoke, "source_sha256": {str(k): v for k,v in mapping.items()},
               "checks": results, "coverage": coverage_result, "live_hardware": "NOT_VERIFIED",
               "note": "No real screen, microphone, system audio or live NVENC recording was tested by this runner."}

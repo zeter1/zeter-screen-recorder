@@ -17,10 +17,10 @@
 
 ```powershell
 python -m compileall -q .
-python verify_project.py
-python verify_capture_recovery.py
-python verify_save_safety.py
-python verify_recording_publication.py
+python scripts/check_project.py --test verify_project.py
+python scripts/check_project.py --test verify_capture_recovery.py
+python scripts/check_project.py --test verify_save_safety.py
+python scripts/check_project.py --test verify_recording_publication.py
 ```
 
 Часть проверок использует FFmpeg/FFprobe. Полный capture, NVENC, Desktop Duplication, audio-device и hotkey сценарий всё равно требует runtime-проверки на Windows с реальным оборудованием.
