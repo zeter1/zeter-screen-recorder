@@ -38,6 +38,10 @@ class ReadmeNavigationTests(unittest.TestCase):
         errors = self.run_check('<a id="start"></a>\n', '<a id="other"></a>\n')
         self.assertTrue(any('README anchor parity' in error for error in errors), errors)
 
+    def test_inline_anchor_example_is_not_a_target(self):
+        errors = self.run_check('[Start](#example)\nExample: `<a id="example"></a>`\n', '')
+        self.assertTrue(any('README.md:1: #example' in error for error in errors), errors)
+
     def test_existing_file_link_validation(self):
         errors = self.run_check('[Missing](missing.md)\n', '')
         self.assertTrue(any('README.md:1: missing.md' in error for error in errors), errors)
