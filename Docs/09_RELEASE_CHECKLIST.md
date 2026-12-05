@@ -13,7 +13,7 @@
 ## Автоматические проверки
 
 ```powershell
-python verify_project.py
+python scripts/check_project.py --test verify_project.py
 python -m compileall .
 python -c "from screen_recorder.app import ScreenRecorderProWin11; from screen_recorder.shared import APP_BUILD; print(APP_BUILD)"
 ```

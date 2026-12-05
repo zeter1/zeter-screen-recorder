@@ -13,7 +13,7 @@
 1. Создай новую отдельную папку под `work/` внутри этого проекта.
 2. До копирования зафиксируй соответствие исходник → копия. Проверь отсутствие
    совпадающих целей и существующих файлов; копируй только Python-исходники
-   `screen_recorder/` и корневые Python launchers/проверки с сохранением структуры.
+   `screen_recorder/` и корневые Python launchers и tests/ с сохранением структуры.
    Не переноси настройки, записи, логи и чужие тестовые папки.
 3. Убедись, что новая папка доступна для записи. Запускай проверки из неё;
    проверь, что `APP_DIR`, `DATA_DIR`, `SETTINGS_PATH`, `LOGS_DIR` и
@@ -31,3 +31,6 @@ ddagrab/NVENC, плавность, синхронизация и EXE прове�
 
 Команды и ручной сценарий находятся в
 [`Docs/07_DEVELOPMENT_AND_TESTING.md`](../Docs/07_DEVELOPMENT_AND_TESTING.md).
+
+
+The tracked tests live in tests/. The runner copies them into the root of a disposable execution copy to retain legacy fixture imports and __file__ semantics. Use --test verify_NAME.py for selected tests.
