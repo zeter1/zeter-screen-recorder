@@ -2,210 +2,180 @@
 
 # ZeTer Screen Recorder
 
-**ZeTer Screen Recorder** records your screen and takes screenshots on Windows. Capture an entire monitor or a selected area, record system audio and your microphone, and pause and resume without splitting the final video. Use global hotkeys to control recording without switching back to the app.
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?logo=windows)](https://github.com/zeter1/zeter-screen-recorder/releases)
+[![GitHub release](https://img.shields.io/github/v/release/zeter1/zeter-screen-recorder?label=release)](https://github.com/zeter1/zeter-screen-recorder/releases/latest)
+[![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
 
-Select a region for a screenshot and mark it up with arrows or freehand drawings right in the app. ZeTer Screen Recorder uses FFmpeg and supports NVIDIA NVENC hardware encoding. If you don't have a compatible GPU, you can encode video on your CPU.
+**Screen recording, audio capture and screenshots on Windows — in one portable app.** Record a monitor or selected region, include microphone and system audio, control recording with hotkeys, annotate screenshots and process finished videos.
 
-## Download and run on Windows
+**[Download EXE for Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
-> Windows builds are marked **Prerelease**: they are preliminary builds for testing. A release build may differ from the current source.
+## Quick start
 
-1. Open [GitHub Releases](https://github.com/zeter1/zeter-screen-recorder/releases) and expand **Assets** for the build you choose.
-2. Download and run `ZeTer-Screen-Recorder.exe`.
-3. Select a monitor/region, audio sources, and output folder, then start recording.
+1. Download `ZeTer-Screen-Recorder.exe` from the [latest stable release](https://github.com/zeter1/zeter-screen-recorder/releases/latest) (Assets). No separate Python or FFmpeg installation is required.
+2. Run the EXE from a writable folder. In the screen recording tab, choose a monitor or region, audio sources and output folder.
+3. Check audio levels, then start recording. Use the buttons or hotkeys to pause or stop.
+4. Wait for the video to finish saving. Open the result or find it in Recent recordings.
 
-Python, FFmpeg/ffprobe, and project dependencies are included. NVIDIA NVENC requires a compatible NVIDIA GPU; software CPU encoding is also available. Check a short recording with your chosen audio sources before an important session.
+> **Important:** the app targets Windows x64 (Windows 11 is the primary development environment). NVENC requires a compatible NVIDIA GPU and driver. If unavailable, select CPU x264/x265; if Desktop Duplication fails, try GDI. Before an important session, make a short test recording and check the video and both audio sources if needed.
 
-CI runs regression checks and a headless packaged smoke test. `ZeTer-Screen-Recorder.sha256.txt` is published beside the EXE. Headless checks do not verify your screen/audio devices, visual smoothness, or audio synchronization.
+A stable release may differ from the current source. Builds marked **Pre-release** are intended for testing. The EXE is not commercially code-signed, so Windows SmartScreen may warn about a new or rarely downloaded file. Download only from the official repository.
 
-> The EXE is not commercially code-signed; Windows SmartScreen may warn about a new or rarely downloaded file.
+<details>
+<summary>Verify the downloaded EXE's SHA-256</summary>
+
+Download the [checksum file](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.sha256.txt) from the same release. In PowerShell, from the download folder:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\ZeTer-Screen-Recorder.exe
+Get-Content .\ZeTer-Screen-Recorder.sha256.txt
+```
+
+Compare the calculated hash with the `sha256=` field in the file. A match verifies integrity against the published checksum, not a digital signature.
+
+</details>
 
 ## Screenshots
 
 | Screen recording | Recent recordings |
 | --- | --- |
-| [![Screen recording](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png) | [![Recent recordings](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png) |
+| [![Monitor, region and audio selection](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png) | [![Recording history](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png) |
 
 | Settings | About |
 | --- | --- |
-| [![Settings](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png) | [![About](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png) |
+| [![Quality and control settings](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png) | [![Version and developer contacts](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png) |
 
-## What this project demonstrates
+*Version v104 interface; later builds may look different. Click an image to enlarge it.*
 
-- a Windows screen-capture pipeline built on FFmpeg and Desktop Duplication (`ddagrab`);
-- NVIDIA NVENC hardware encoding with CPU fallback;
-- capture and synchronization of multiple audio sources;
-- WinAPI integration for global hotkeys, Print Screen, tray, and autostart;
-- FFmpeg/subprocess lifecycle management for long recording sessions;
-- modular architecture for a large Tkinter application through focused mixins;
-- diagnostics for timing, smoothness, audio devices, FFmpeg commands, and process shutdown;
-- automated structural and regression checks through dedicated `verify_*.py` scripts.
+## Features
 
-## Main features
+| Area | Capabilities |
+| --- | --- |
+| Screen capture | Monitor or region; FFmpeg Desktop Duplication (`ddagrab`), automatic GDI fallback mode or manual GDI |
+| Encoding | NVIDIA NVENC H.264/H.265 (HEVC), CPU x264/x265; quality presets, FPS and bitrate |
+| Video | MP4, MKV, AVI, MOV; pause/resume with segment assembly into the final file |
+| Audio | Microphone and Windows system audio, level check; fallback CoreAudio loopback |
+| Screenshots | Frozen-desktop region selection, arrows and freehand drawing, copy to clipboard |
+| Controls | Configurable global hotkeys, floating panel, countdown, automatic stop, tray and Windows autostart |
+| Extras | On-screen annotations and webcam preview |
+| Recent recordings | History, open video and folder, hide entries without deleting the media, delete via Recycle Bin |
+| Output processing | Trim start/end, precise H.264/AAC MP4 trim export, GIF creation without overwriting the original video |
+| Diagnostics | FFmpeg, timing, smoothness, audio and process-shutdown logs |
 
-- screen capture through FFmpeg Desktop Duplication (`ddagrab`) with GDI fallback;
-- NVIDIA NVENC and software CPU encoding;
-- microphone and Windows system-audio capture;
-- fallback CoreAudio loopback for system audio;
-- global hotkeys and native Print Screen handling;
-- frozen-desktop region screenshots;
-- drawing and arrow tools for screenshots;
-- pause/resume with segment assembly;
-- webcam preview;
-- annotation overlay;
-- system tray and Windows autostart;
-- safe FFmpeg process management and temporary-process cleanup;
-- structured diagnostic logs.
+## Hotkeys
 
-## Installation from source
+Defaults for a new configuration; configurable in Settings.
 
-### 1. Install Python
+| Action | Key |
+| --- | --- |
+| Start / stop recording | `Ctrl+Shift+R` |
+| Pause / resume | `Ctrl+Alt+P` |
+| Region screenshot | `F10` |
+| Paste screenshot from clipboard | `Ctrl+V` |
 
-Use a current x64 Python release for Windows.
+Native Print Screen handling is also available when configured. If another application uses the same shortcut, change it in Settings.
 
-### 2. Install FFmpeg
+## Troubleshooting
 
-`ffmpeg.exe` and `ffprobe.exe` must be available through `PATH`.
+| Symptom | What to check |
+| --- | --- |
+| Blank or interrupted capture | Monitor/region, GPU driver, `ddagrab` availability; try GDI |
+| NVENC unavailable | GPU and FFmpeg compatibility, driver; try CPU x264 |
+| No audio | Enable and select the correct sources; check a short recording |
+| Video not saved | Writable output folder, free disk space; wait for finalization and inspect the log |
+| Stutter or A/V sync issues | Reduce FPS/load, check monitor refresh rate and collect a diagnostic report |
 
-### 3. Download the project
+See [troubleshooting](Docs/08_TROUBLESHOOTING.md), [known limitations](Docs/KNOWN_ISSUES.md) and [support](SUPPORT.md).
 
-```bash
+## Run from source
+
+You need Git, x64 Python (CI covers 3.12 and 3.13), and Windows FFmpeg/FFprobe on `PATH`. The example uses an isolated Python 3.13 environment with pinned dependency versions.
+
+```powershell
 git clone https://github.com/zeter1/zeter-screen-recorder.git
 cd zeter-screen-recorder
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints-win-py313.txt
+ffmpeg -version
+ffprobe -version
+.\.venv\Scripts\python.exe main.py
 ```
 
-### 4. Install dependencies
+Alternative entry point: `python "ZeTer Screen Recorder.py"` (in an activated environment). For Python 3.12, create an environment with that version and install `requirements.txt` without the 3.13 constraints.
 
-```powershell
-python -m pip install -r requirements.txt
-```
+## Project architecture
 
-## Running from source
-
-```powershell
-python "ZeTer Screen Recorder.py"
-```
-
-or:
-
-```powershell
-python main.py
-```
-
-## Usage
-
-1. Start the application.
-2. Choose the monitor or region, FPS, format, encoder, and output directory.
-3. Configure microphone and system audio.
-4. Select NVENC when a compatible NVIDIA GPU is available.
-5. Start recording with the UI or a global hotkey.
-6. Use pause, annotations, and other tools while recording.
-7. Stop recording; the application finalizes FFmpeg, processes segments, and publishes the output file.
-8. For screenshots, use Print Screen or the configured hotkey, select a region, and optionally add drawings or arrows.
-
-## Recording pipeline
+Python, Tkinter/ttk, FFmpeg/FFprobe, WinAPI and NVIDIA NVENC; Pillow, NumPy, OpenCV, pystray and other dependencies are listed in [requirements.txt](requirements.txt).
 
 ```text
-Desktop Duplication / ddagrab
-→ D3D11 frames in GPU memory
-→ real-time timestamps
-→ CFR normalization
-→ NVIDIA NVENC / CPU fallback
-→ MP4 / MKV / AVI / MOV
+Desktop Duplication (ddagrab) / GDI
+  -> capture + timestamps
+  -> CFR normalization
+  -> NVIDIA NVENC / CPU x264 or x265
+  -> recording segments + audio
+  -> validation / finalization -> MP4, MKV, AVI or MOV
 ```
 
-## Architecture
+This is a simplified diagram: the primary optimized path uses `ddagrab + NVENC` with wall-clock timestamps; audio and segment recovery have separate contracts. DXcam is disabled in the current configuration.
 
-```text
-main.py
-ZeTer Screen Recorder.py
-verify_project.py
-verify_capture_recovery.py
-verify_save_safety.py
-verify_recording_publication.py
-Docs/
-screen_recorder/
-├── app.py
-├── shared.py
-├── components/
-│   ├── annotation_overlay.py
-│   ├── audio_loopback.py
-│   └── webcam_preview.py
-└── mixins/
-    ├── audio_devices.py
-    ├── capture_commands.py
-    ├── finalize.py
-    ├── instant_buffer.py
-    ├── problem_logs.py
-    ├── processes.py
-    ├── recording_control.py
-    ├── recording_session.py
-    ├── screenshots_hotkeys.py
-    ├── segment_audio.py
-    ├── settings.py
-    ├── smoothness_diagnostics.py
-    ├── timing.py
-    ├── tray_startup.py
-    └── ui.py
-```
+| Location | Responsibility |
+| --- | --- |
+| [main.py](main.py), [screen_recorder/app.py](screen_recorder/app.py) | Entry point and application composition |
+| [screen_recorder/shared.py](screen_recorder/shared.py) | Constants, options and paths |
+| [screen_recorder/mixins/](screen_recorder/mixins/) | UI, capture, FFmpeg, audio, recording control and finalization |
+| [screen_recorder/components/](screen_recorder/components/) | Annotations, camera preview, audio components and UI |
+| [screen_recorder/recording_state.py](screen_recorder/recording_state.py), [recording_files.py](screen_recorder/recording_files.py) | Recording state and files |
+| [screen_recorder/gui_dispatch.py](screen_recorder/gui_dispatch.py), [background_jobs.py](screen_recorder/background_jobs.py) | GUI result delivery and background jobs |
+| [screen_recorder/media_export.py](screen_recorder/media_export.py), [history_repository.py](screen_recorder/history_repository.py) | Export and history |
+| [scripts/](scripts/), `verify_*.py` | Build, validation and regression checks |
+| [Docs/](Docs/README.md) | Architecture contracts and guides |
 
-The main application class is composed from focused mixins covering UI, recording, audio, FFmpeg command generation, screenshots, diagnostics, and finalization.
+## Verification and EXE build
 
-## Verification
+In the Python 3.13 environment from the previous section:
 
 ```powershell
-python -m compileall -q .
-python verify_project.py
-python verify_capture_recovery.py
-python verify_save_safety.py
-python verify_recording_publication.py
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt -c constraints-win-py313.txt
+.\.venv\Scripts\python.exe scripts/check_docs.py
+.\.venv\Scripts\python.exe scripts/check_architecture.py
+.\.venv\Scripts\python.exe scripts/generate_code_map.py --check
+.\.venv\Scripts\python.exe scripts/audit_silent_exceptions.py --check
+.\.venv\Scripts\python.exe scripts/check_project.py --full --coverage
 ```
 
-GitHub Actions runs these checks on a Windows runner and verifies that FFmpeg/FFprobe are available.
+GitHub Actions runs checks on Windows with Python 3.12 and 3.13. PyInstaller packaging includes Python, dependencies, FFmpeg/FFprobe and embedded source files; the build script runs a headless smoke test and calculates SHA-256.
 
-## Reliability and diagnostics
+Use a **separate fresh source copy** for a local build: the script clears `build/` and `dist/`. After preparing the environment:
 
-- controlled child-process termination;
-- timeouts and return-code checks;
-- recovery for selected interrupted capture/finalization scenarios;
-- protection of already-created output from unsafe overwrite;
-- bounded log sizes;
-- temporary-file cleanup;
-- dedicated timing, smoothness, and audio-device diagnostics.
+```powershell
+.\.venv\Scripts\python.exe -m pip install pyinstaller -c constraints-win-py313.txt
+.\.venv\Scripts\Activate.ps1
+.\scripts\build_windows_exe.ps1
+```
 
-## Limitations and verification level
+Output: `dist/ZeTer-Screen-Recorder.exe` and `dist/ZeTer-Screen-Recorder.sha256.txt`. See [build reproducibility](Docs/BUILD_REPRODUCIBILITY.md).
 
-- the project targets Windows;
-- Desktop Duplication, NVENC, real monitors, audio devices, hotkeys, and webcam paths require runtime validation on real Windows hardware;
-- CI verifies code invariants and FFmpeg integration but cannot fully emulate every user's hardware;
-- `ddagrab`/NVENC availability depends on FFmpeg, GPU, and driver support.
+**Verification limits:** CI, synthetic and headless tests do not establish actual monitor capture quality, device audio, NVENC behavior, visual smoothness, DPI, hotplug or long-session reliability. See the [test matrix](Docs/TEST_MATRIX.md) and [hardware QA](Docs/HARDWARE_QA.md) for separate checks.
 
-## AI-assisted development
+## Developer documentation
 
-`AGENTS.md` and `Docs/` contain architectural rules and verification procedures for ChatGPT/Codex workflows. AI-generated changes are treated as proposals and validated with the same checks as normal code changes.
+Most internal documentation is in Russian.
 
-## Support
+- [Project overview](Docs/01_PROJECT_OVERVIEW.md) · [Code map](Docs/generated/CODE_MAP.md)
+- [Recording pipeline](Docs/03_RECORDING_PIPELINE.md) · [Audio pipeline](Docs/04_AUDIO_PIPELINE.md)
+- [Threads and processes](Docs/05_THREADING_AND_PROCESSES.md) · [Diagnostics](Docs/06_DIAGNOSTICS_AND_LOGS.md)
+- [Development and testing](Docs/07_DEVELOPMENT_AND_TESTING.md) · [Release checklist](Docs/09_RELEASE_CHECKLIST.md)
+- [AGENTS.md](AGENTS.md) · [AI task router](Docs/AI_TASK_ROUTER.md) — required rules for ChatGPT/Codex and developers.
 
-- [Support and diagnostic data](SUPPORT.md)
-- [Security / privacy](SECURITY.md)
-- Bug Report: `.github/ISSUE_TEMPLATE/bug_report.yml`
+## Support, privacy and license
 
-## License
+- [Open an issue](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose) — include the version, Windows version, GPU, recording settings and reproduction steps.
+- [SUPPORT.md](SUPPORT.md) — diagnostic data to include.
+- [SECURITY.md](SECURITY.md) — vulnerability reporting and privacy guidance. Remove personal paths, device information and sensitive values from logs before sharing; do not publish private recordings.
 
-No open-source license is currently granted. The repository is published for portfolio review and source-code inspection.
+Source code is published for inspection and portfolio review. No open-source license is granted; public visibility does not imply permission to freely redistribute or modify the project.
 
 ## Developer contacts
 
-**Язык / Language:** [Русский](README.md#контакты-для-связи-с-разработчиком) · **English**
-
-- [zeter11@gmail.com](mailto:zeter11@gmail.com)
-- [https://t.me/zeter1](https://t.me/zeter1)
-- [https://www.linkedin.com/in/zeter/](https://www.linkedin.com/in/zeter/)
-- [https://www.facebook.com/zeter1](https://www.facebook.com/zeter1)
-- [https://vk.ru/zeter1](https://vk.ru/zeter1)
-- [https://www.instagram.com/zeter1992/](https://www.instagram.com/zeter1992/)
-- [https://tenchat.ru/zeter](https://tenchat.ru/zeter)
-- [https://x.com/zeter1](https://x.com/zeter1)
-- [https://www.threads.com/@zeter1992](https://www.threads.com/@zeter1992)
-- [https://ok.ru/zeter1](https://ok.ru/zeter1)
-- [https://t.me/zeterchat](https://t.me/zeterchat) — Telegram group: about me, projects and chat
+- [Email](mailto:zeter11@gmail.com) · [Telegram](https://t.me/zeter1) · [Telegram group](https://t.me/zeterchat) · [Website](https://dkoles.com/)
+- [LinkedIn](https://www.linkedin.com/in/zeter/) · [GitHub](https://github.com/zeter1) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)
