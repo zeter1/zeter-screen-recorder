@@ -199,6 +199,8 @@ def main() -> int:
                                   "--rcfile=" + str(coverage_config), "--data-file=" + str(coverage_file), str(folder)]),
             ("coverage_json", [sys.executable, "-m", "coverage", "json",
                                "--rcfile=" + str(coverage_config), "--data-file=" + str(coverage_file), "-o", str(folder / "coverage.json")]),
+            ("coverage_xml", [sys.executable, "-m", "coverage", "xml",
+                              "--rcfile=" + str(coverage_config), "--data-file=" + str(coverage_file), "-o", str(folder / "coverage.xml")]),
         ]
         coverage_result = {"status": "PASS", "scope": "test Python processes and their threads; no external subprocess or live hardware coverage"}
         for label, cmd in commands:
@@ -209,7 +211,7 @@ def main() -> int:
                 break
         if coverage_result["status"] == "PASS":
             totals = json.loads((folder / "coverage.json").read_text(encoding="utf-8"))["totals"]
-            coverage_result.update(totals=totals, report="coverage.json")
+            coverage_result.update(totals=totals, report="coverage.json", cobertura_report="coverage.xml")
         print("COVERAGE:", coverage_result, flush=True)
     current = {p.relative_to(ROOT): digest(p) for p in source_files(ROOT)}
     copied = {p.relative_to(copy): digest(p) for p in source_files(copy, legacy_execution=True)}

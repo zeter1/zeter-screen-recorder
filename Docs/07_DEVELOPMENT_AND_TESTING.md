@@ -74,6 +74,11 @@ python scripts/audit_silent_exceptions.py --generate --limit 1
 python scripts/audit_silent_exceptions.py --check
 ```
 
+Для отчёта о покрытии установи зависимости из `requirements-dev.txt` и запусти
+`python scripts/check_project.py --full --coverage`. Каталог `REPORT_DIR` содержит
+`coverage.json` и `coverage.xml`. Workflow [Validate project](../.github/workflows/validate.yml)
+публикует Cobertura XML матрицы Python 3.13 в артефакте `zeter-coverage`.
+
 `--windows` запускает полный автоматический набор на Windows, а не live-запись. Для интеграционных тестов можно указать `--ffmpeg C:/ffmpeg/bin/ffmpeg.exe`. Runner сохраняет отчёт и журналы в новой папке work/verification-*, проверяет совпадение исходных SHA-256 до/после и не копирует пользовательские данные. PASS, FAIL, NOT_VERIFIED различаются. Для запуска отдельного verify*.py вручную используй подготовленную source-копию, а не рабочую папку. Матрица: [TEST_MATRIX.md](TEST_MATRIX.md).
 
 ## Проверки FFmpeg-окружения на Windows

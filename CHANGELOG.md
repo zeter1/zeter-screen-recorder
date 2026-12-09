@@ -11,6 +11,11 @@ Build 2026-12-02-about-branding-v104.
 
 ## Unreleased
 
+### 2026-12-09T12:05:25+03:00 — Отчёт о покрытии v105
+
+Build 2026-12-09-ci-coverage-v105.
+- Изолированный прогон сохраняет Cobertura XML. GitHub Actions публикует `zeter-coverage` для Python 3.13.
+
 ### 2026-12-02 - Automatic restart delivery ownership v103
 
 Build 2026-12-02-restart-delivery-v103.
