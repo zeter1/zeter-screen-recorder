@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-02-about-branding-v104",
+  "build": "2026-12-09-ci-coverage-v105",
   "gui_dispatch_routes": [
     {
       "event": "record",
@@ -5916,7 +5916,7 @@
     },
     "screen_recorder/shared.py": {
       "lines": 795,
-      "sha256_normalized_utf8_lf": "988ae5bd88bf47de6c7923df0b34f0ce95d060930a1ea44e66318a10fb635dbc",
+      "sha256_normalized_utf8_lf": "8785eb6f96a18fdd09750e2b494cf77ed24a170c951d184e4421f2d873bd974a",
       "imports": [
         "import os",
         "import gc",
