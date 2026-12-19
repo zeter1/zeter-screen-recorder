@@ -17,7 +17,7 @@ ZeTer Screen Recorder is a portable Windows app that combines screen and audio r
 
 **[Download EXE · Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
-[Quick start](#quick-start) · [Features](#features) · [Interface](#screenshots) · [Hotkeys](#hotkeys) · [Development](#development) · [Support](#support)
+[Quick start](#quick-start) · [Features](#features) · [Interface](#screenshots) · [Hotkeys](#hotkeys) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Support](#support)
 
 **Interface language:** the v104 interface and most internal documentation are in Russian. This English README is a guide, not a claim of English UI localization.
 
@@ -116,7 +116,17 @@ Press `F10` (or your configured shortcut), select a region on the frozen desktop
 
 ### Process a recording
 
-After saving, open Recent recordings. The latest-video card's additional actions menu offers end trimming, precise MP4 trimming, and GIF export. Exports create separate files without overwriting the original recording.
+After saving, open Recent recordings. Choose the appropriate tool in the latest-video card's additional actions menu.
+
+| Tool | When to use it |
+| --- | --- |
+| Fast trim | Remove the beginning or end without re-encoding; accuracy depends on keyframes |
+| Precise trim (MP4) | Cut closer to the requested time; video is re-encoded as H.264 and audio as AAC if present |
+| GIF | Create a short animation for a demonstration; GIF does not contain audio |
+
+Exports create separate files without overwriting the original recording. Precise trimming is limited by video frame and audio sample granularity. See the [export contract](Docs/contracts/export.md) for details.
+
+<a id="troubleshooting"></a>
 
 ## Troubleshooting
 
@@ -215,6 +225,8 @@ Output: `dist/ZeTer-Screen-Recorder.exe` and `dist/ZeTer-Screen-Recorder.sha256.
 **Verification limits:** CI, synthetic and headless tests do not establish actual monitor capture quality, device audio, NVENC behavior, visual smoothness, DPI, hotplug or long-session reliability. See the [test matrix](Docs/TEST_MATRIX.md) and [hardware QA](Docs/HARDWARE_QA.md) for separate checks.
 
 ## Developer documentation
+
+Both README files use matching explicit navigation anchors (`<a id="..."></a>`). `scripts/check_docs.py` checks their existence, uniqueness and parity between language versions. Regression check: `python scripts/check_project.py --test verify_docs_navigation.py`.
 
 Most internal documentation is in Russian.
 
