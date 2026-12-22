@@ -11,6 +11,7 @@ class ProcessMixin:
     DDAGRAB_ACCESS_LOST_MARKERS = (
         "acquirenextframe failed: 887a0026",
         "dxgi_error_access_lost",
+        "dda releaseframe failed",
     )
     # Сообщения инициализации Desktop Duplication из FFmpeg ddagrab.
     # Только эти ошибки оправдывают переключение на gdigrab. Синтаксис CLI,

@@ -94,9 +94,13 @@ class FFmpegAudioTrack(LiveAudioTrack):
         self._stop_lock = threading.Lock()
         self._quit_sent = False
         self._stop_perf = None
+        self.opened_during_recording = False
+        self._open_perf = None
+        self.stopped_before_first_sample = False
 
     def start(self, startup_wait=0.0, start_perf=None):
         self.capture_start_perf = start_perf if start_perf is not None else time.perf_counter()
+        self._open_perf = self.capture_start_perf
         self.thread = threading.Thread(target=self._run, name="recording_audio_" + self.source, daemon=True)
         self.thread.start()
 
@@ -139,9 +143,17 @@ class FFmpegAudioTrack(LiveAudioTrack):
         finally:
             self.finished.set()
 
+    def _late_stop(self):
+        return (self.opened_during_recording and self.stop_event.is_set()
+                and self._stop_perf is not None and self._open_perf is not None
+                and 0 <= self._stop_perf - self._open_perf <= 0.4)
+
     def _capture_pcm(self):
         command = self.command()
         if self.stop_event.is_set():
+            if self._late_stop():
+                self.stopped_before_first_sample = True
+                return
             raise RuntimeError("Источник не успел запуститься до остановки.")
         # Earliest possible time of sample zero, independent of a late first
         # read from the pipe. Use this conservative bound for unmute only.
@@ -186,6 +198,9 @@ class FFmpegAudioTrack(LiveAudioTrack):
                 frames = wav.tell()
             code = process.wait(timeout=2.0)
             reader.join(1.0)
+            if not code and not frames and not tail and self._late_stop():
+                self.stopped_before_first_sample = True
+                return
             if code or not self.stop_event.is_set() or not frames or tail:
                 detail = self._stderr.decode("utf-8", "replace")[-800:]
                 raise RuntimeError(f"FFmpeg ({self.source}) завершён, код {code}, отсчётов {frames}. {detail}")

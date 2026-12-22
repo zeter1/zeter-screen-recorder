@@ -380,6 +380,9 @@ class CaptureCommandsMixin:
             cmd += [
                 "-movflags",
                 "+frag_keyframe+empty_moov+default_base_moof",
+                # Bound unwritten video even when a static scene never fills the
+                # AVIO buffer. These are parts of one stream, not separate clips.
+                "-frag_duration", "1000000", "-flush_packets", "1",
                 "-video_track_timescale",
                 str(self.MP4_VIDEO_TRACK_TIMESCALE),
             ]
@@ -398,9 +401,10 @@ class CaptureCommandsMixin:
             "-hide_banner",
             "-loglevel",
             "warning",
-            "-stats",
+            "-nostats",  # No duplicate progress on stderr. Keep -progress pipe:1.
+            # FFmpeg also checks stdin on this cadence. Bound the Stop tail.
             "-stats_period",
-            "0.5",
+            "0.1",
             "-progress",
             "pipe:1",
         ]

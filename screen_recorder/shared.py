@@ -88,7 +88,7 @@ if DXCAM_CAPTURE_ENABLED:
 APP_TITLE = "ZeTer Screen Recorder"
 # Стабильный идентификатор настроек, автозапуска и блокировки второй копии.
 APP_NAME = "ScreenRecorderProWin11"
-APP_BUILD = "2026-12-22-recorder-ui-v107"
+APP_BUILD = "2026-12-22-recording-recovery-v108"
 DIAGNOSTIC_SCHEMA = "screen_recorder_diagnostics_v22"
 PROBLEM_LOGS_FOLDER_NAME = "Логи проблем"
 NO_AUDIO = "Не записывать"

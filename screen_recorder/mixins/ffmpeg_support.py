@@ -1,5 +1,6 @@
 from ..shared import *
 from .. import gui_dispatch
+from ..components.recording_files import publish_unique
 
 
 class FfmpegSupportMixin:
@@ -25,20 +26,7 @@ class FfmpegSupportMixin:
 
     def publish_recording_output(self):
         source = self.pending_output_path
-        desired = self.output_path
-        target = desired
-        counter = 2
-        while True:
-            try:
-                if os.name == "nt":
-                    # Same-volume Windows rename refuses even a late collision.
-                    os.rename(source, target)
-                else:
-                    os.link(source, target)
-                break
-            except FileExistsError:
-                target = desired.with_name(f"{desired.stem} ({counter}){desired.suffix}")
-                counter += 1
+        target = publish_unique(source, self.output_path)
         self.output_path = target
         self.pending_output_path = None
         try:

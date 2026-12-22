@@ -668,9 +668,18 @@ class RecordingSessionMixin:
                 yield self._segment_launch_task(segment_path, capture_backend)
             except RuntimeError as exc:
                 stderr_tail = getattr(self, "current_ffmpeg_stderr_tail", "")
+                release_failed = (capture_backend == "ddagrab"
+                                  and "dda releaseframe failed" in stderr_tail.lower())
+                if release_failed and (getattr(self, "_failed_start_process", None) is not None
+                                       or (segment_path.exists() and segment_path.stat().st_size)):
+                    # Do not let fallback overwrite a possibly readable first fragment.
+                    raise RuntimeError(
+                        "Windows прервала захват экрана. Переключите приложение в оконный режим "
+                        "без рамки и повторите запись. Начатый фрагмент оставлен для восстановления."
+                    ) from exc
                 if (
                     capture_backend == "ddagrab"
-                    and self.should_fallback_ddagrab_startup(stderr_tail)
+                    and (release_failed or self.should_fallback_ddagrab_startup(stderr_tail))
                 ):
                     self.log_handle.write(
                         f"\n--- FALLBACK ---\nddagrab initialization failed: {exc}\n"

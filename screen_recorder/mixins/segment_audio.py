@@ -342,11 +342,11 @@ class SegmentAudioMixin:
         elif enabled:
             for spec in self.collect_audio_sources(for_live_capture=True):
                 if spec[0].startswith(source):
-                    self._open_live_track(spec)
+                    self._open_live_track(spec, late=True)
                     return
             raise RuntimeError("Не найден выбранный источник звука.")
 
-    def _open_live_track(self, spec):
+    def _open_live_track(self, spec, *, late=False):
         kind, device, percent = spec
         source = "mic" if kind.startswith("mic") else "system"
         segment = self.current_python_loopback_segment
@@ -366,6 +366,7 @@ class SegmentAudioMixin:
                         self._audio_source_filter(kind, volume), "-ar", "48000", "-ac", "2",
                         "-c:a", "pcm_s16le", "-f", "s16le", "-flush_packets", "1", "pipe:1"]
             track = FFmpegAudioTrack(path, source, self, command)
+            track.opened_during_recording = late
         track.start(startup_wait=0.0, start_perf=time.perf_counter())
         self.live_audio_tracks[source] = track
         self.current_python_loopback_recorder = self.live_audio_tracks.get("system", track)
@@ -426,18 +427,21 @@ class SegmentAudioMixin:
         for track in tracks.values():
             track.request_stop()
         valid = []
+        skipped = 0
         for source, track in tracks.items():
             item = {"source": source, "role": track.role,
                     "segment_path": str(segment), "wav_path": str(track.output_path)}
             path = self._finish_audio_track(track, segment, track.output_path, item)
             if path:
                 valid.append(item)
+            elif item.get("status") == "not_started":
+                skipped += 1
         if not valid:
             self.python_loopback_audio_segments.pop(str(segment), None)
-            metadata["status"] = "incomplete"
+            metadata["status"] = "silent" if skipped == len(tracks) else "incomplete"
             return None
         primary = valid[0]
-        incomplete = (metadata.get("status") == "incomplete" or len(valid) != len(tracks)
+        incomplete = (metadata.get("status") == "incomplete" or len(valid) + skipped != len(tracks)
                       or any(item["status"] == "incomplete" for item in valid))
         metadata.update(primary)
         if incomplete:
@@ -465,118 +469,123 @@ class SegmentAudioMixin:
                 finished = bool(getattr(recorder, "finished", None) and recorder.finished.is_set())
             except Exception:
                 finished = False
-        finally:
-            recorder_error = getattr(recorder, "error", None)
-            if recorder_error is not None and stop_error is None:
-                stop_error = recorder_error
-            try:
-                wav_validation = recorder.inspect_wav_file(wav_path) if wav_path else {
-                    "valid": False,
-                    "reason": "wav_path_missing",
-                }
-            except Exception as exc:
-                wav_validation = {
-                    "valid": False,
-                    "reason": "wav_validation_failed",
-                    "error": repr(exc),
-                }
-            if not wav_validation.get("valid"):
-                if stop_error is None:
-                    stop_error = RuntimeError(
-                        "CoreAudio loopback создал некорректный WAV: "
-                        f"{wav_validation.get('reason')}"
-                    )
-                finished = False
-            video_start_perf = getattr(self, "segment_capture_started_perf", None)
-            progress_lock = getattr(self, "recording_progress_lock", None)
-            samples = []
-            if progress_lock is not None:
-                with progress_lock:
-                    samples = list(getattr(self, "recording_progress_samples", ()) or ())
-            video_start_perf, anchor_source = self.refine_loopback_video_anchor(
-                video_start_perf, samples, segment_key,
-                getattr(self, "recording_session_id", None),
-                getattr(self, "recording_ffmpeg_pid", None),
-                getattr(self, "recording_effective_fps", None),
-            )
-            sync_plan = self.build_python_loopback_sync_plan(
-                getattr(recorder, "capture_start_perf", None),
-                video_start_perf,
-            )
-            sync_plan["anchor_source"] = anchor_source
-            if metadata is not None:
-                audio_client_started_perf = getattr(recorder, "audio_client_started_perf", None)
-                metadata.update({
-                    "status": "incomplete" if stop_error is not None else "captured_pending_mix",
-                    "loopback_capture_start_perf": getattr(recorder, "capture_start_perf", None),
-                    "audio_client_started_perf": audio_client_started_perf,
-                    "audio_client_ready_after_loopback_start_seconds": (
-                        round(float(audio_client_started_perf) - float(recorder.capture_start_perf), 6)
-                        if audio_client_started_perf is not None and recorder.capture_start_perf is not None else None
-                    ),
-                    "video_capture_start_perf": video_start_perf,
-                    "sync_plan": sync_plan,
-                    "endpoint_invalidations": int(getattr(recorder, "endpoint_invalidations", 0) or 0),
-                    "reconnect_attempts": int(getattr(recorder, "reconnect_attempts", 0) or 0),
-                    "reconnect_successes": int(getattr(recorder, "reconnect_successes", 0) or 0),
-                    "recovery_path_exercised": bool(getattr(recorder, "reconnect_attempts", 0)),
-                    "stop_error": repr(stop_error) if stop_error else None,
-                })
-                metadata["wav_validation"] = wav_validation
-            try:
-                size = Path(wav_path).stat().st_size if wav_path else 0
-            except OSError as exc:
-                size = 0
-                if stop_error is None:
-                    stop_error = exc
-                finished = False
-            if metadata is not None:
-                metadata["wav_size_bytes"] = int(size)
-            # Publish the validated WAV mapping before optional logging. A full
-            # log disk must never suppress otherwise usable audio.
-            if segment and wav_path and finished and size > 44:
-                self.python_loopback_audio_segments[str(Path(segment))] = Path(wav_path)
-                if stop_error is None:
-                    try:
-                        self.persist_loopback_recovery_anchor(segment, wav_path, metadata)
-                    except Exception as exc:
-                        self.log_exception("persist_loopback_recovery_anchor", exc)
-            elif segment:
-                self.python_loopback_audio_segments.pop(str(Path(segment)), None)
-            try:
-                if self.log_handle:
-                    self.log_handle.write(
-                        f"python_coreaudio_loopback_stop={wav_path}, size={size}, "
-                        f"finished={finished}, error={repr(stop_error) if stop_error else ''}, "
-                        f"endpoint_invalidations={getattr(recorder, 'endpoint_invalidations', 0)}, "
-                        f"reconnect_attempts={getattr(recorder, 'reconnect_attempts', 0)}, "
-                        f"reconnect_successes={getattr(recorder, 'reconnect_successes', 0)}, "
-                        f"sync_action={sync_plan.get('correction_action')}, "
-                        f"loopback_start_minus_video={sync_plan.get('loopback_start_minus_video_start_seconds')}\n"
-                    )
-                    self.log_handle.flush()
-                if segment and not (wav_path and finished and size > 44):
-                    self.log_message(
-                        f"CoreAudio loopback WAV is not complete; system audio will not be mixed for segment {segment}."
-                    )
-            except Exception as exc:
-                self.log_exception("loopback_stop_log", exc)
-            try:
-                self.problem_log_event("python_loopback_capture_stopped", {
-                    "segment_path": segment_key,
-                    "wav_path": wav_path,
-                    "finished": finished,
-                    "error": repr(stop_error) if stop_error else None,
-                    "sync_plan": sync_plan,
-                    "endpoint_invalidations": int(getattr(recorder, "endpoint_invalidations", 0) or 0),
-                    "reconnect_attempts": int(getattr(recorder, "reconnect_attempts", 0) or 0),
-                    "reconnect_successes": int(getattr(recorder, "reconnect_successes", 0) or 0),
-                    "recovery_path_exercised": bool(getattr(recorder, "reconnect_attempts", 0)),
-                    "wav_validation": wav_validation,
-                }, level="ERROR" if stop_error else "INFO")
-                self.write_python_loopback_audio_sync_report()
-            except Exception:
-                pass
+        if (finished and stop_error is None and not getattr(recorder, "error", None)
+                and getattr(recorder, "stopped_before_first_sample", False) is True):
+            metadata["status"] = "not_started"
+            if wav_path and Path(wav_path).exists():
+                self.remember_recording_artifact(wav_path)
+            return None
+        recorder_error = getattr(recorder, "error", None)
+        if recorder_error is not None and stop_error is None:
+            stop_error = recorder_error
+        try:
+            wav_validation = recorder.inspect_wav_file(wav_path) if wav_path else {
+                "valid": False,
+                "reason": "wav_path_missing",
+            }
+        except Exception as exc:
+            wav_validation = {
+                "valid": False,
+                "reason": "wav_validation_failed",
+                "error": repr(exc),
+            }
+        if not wav_validation.get("valid"):
+            if stop_error is None:
+                stop_error = RuntimeError(
+                    "CoreAudio loopback создал некорректный WAV: "
+                    f"{wav_validation.get('reason')}"
+                )
+            finished = False
+        video_start_perf = getattr(self, "segment_capture_started_perf", None)
+        progress_lock = getattr(self, "recording_progress_lock", None)
+        samples = []
+        if progress_lock is not None:
+            with progress_lock:
+                samples = list(getattr(self, "recording_progress_samples", ()) or ())
+        video_start_perf, anchor_source = self.refine_loopback_video_anchor(
+            video_start_perf, samples, segment_key,
+            getattr(self, "recording_session_id", None),
+            getattr(self, "recording_ffmpeg_pid", None),
+            getattr(self, "recording_effective_fps", None),
+        )
+        sync_plan = self.build_python_loopback_sync_plan(
+            getattr(recorder, "capture_start_perf", None),
+            video_start_perf,
+        )
+        sync_plan["anchor_source"] = anchor_source
+        if metadata is not None:
+            audio_client_started_perf = getattr(recorder, "audio_client_started_perf", None)
+            metadata.update({
+                "status": "incomplete" if stop_error is not None else "captured_pending_mix",
+                "loopback_capture_start_perf": getattr(recorder, "capture_start_perf", None),
+                "audio_client_started_perf": audio_client_started_perf,
+                "audio_client_ready_after_loopback_start_seconds": (
+                    round(float(audio_client_started_perf) - float(recorder.capture_start_perf), 6)
+                    if audio_client_started_perf is not None and recorder.capture_start_perf is not None else None
+                ),
+                "video_capture_start_perf": video_start_perf,
+                "sync_plan": sync_plan,
+                "endpoint_invalidations": int(getattr(recorder, "endpoint_invalidations", 0) or 0),
+                "reconnect_attempts": int(getattr(recorder, "reconnect_attempts", 0) or 0),
+                "reconnect_successes": int(getattr(recorder, "reconnect_successes", 0) or 0),
+                "recovery_path_exercised": bool(getattr(recorder, "reconnect_attempts", 0)),
+                "stop_error": repr(stop_error) if stop_error else None,
+            })
+            metadata["wav_validation"] = wav_validation
+        try:
+            size = Path(wav_path).stat().st_size if wav_path else 0
+        except OSError as exc:
+            size = 0
+            if stop_error is None:
+                stop_error = exc
+            finished = False
+        if metadata is not None:
+            metadata["wav_size_bytes"] = int(size)
+        # Publish the validated WAV mapping before optional logging. A full
+        # log disk must never suppress otherwise usable audio.
+        if segment and wav_path and finished and size > 44:
+            self.python_loopback_audio_segments[str(Path(segment))] = Path(wav_path)
+            if stop_error is None:
+                try:
+                    self.persist_loopback_recovery_anchor(segment, wav_path, metadata)
+                except Exception as exc:
+                    self.log_exception("persist_loopback_recovery_anchor", exc)
+        elif segment:
+            self.python_loopback_audio_segments.pop(str(Path(segment)), None)
+        try:
+            if self.log_handle:
+                self.log_handle.write(
+                    f"python_coreaudio_loopback_stop={wav_path}, size={size}, "
+                    f"finished={finished}, error={repr(stop_error) if stop_error else ''}, "
+                    f"endpoint_invalidations={getattr(recorder, 'endpoint_invalidations', 0)}, "
+                    f"reconnect_attempts={getattr(recorder, 'reconnect_attempts', 0)}, "
+                    f"reconnect_successes={getattr(recorder, 'reconnect_successes', 0)}, "
+                    f"sync_action={sync_plan.get('correction_action')}, "
+                    f"loopback_start_minus_video={sync_plan.get('loopback_start_minus_video_start_seconds')}\n"
+                )
+                self.log_handle.flush()
+            if segment and not (wav_path and finished and size > 44):
+                self.log_message(
+                    f"CoreAudio loopback WAV is not complete; system audio will not be mixed for segment {segment}."
+                )
+        except Exception as exc:
+            self.log_exception("loopback_stop_log", exc)
+        try:
+            self.problem_log_event("python_loopback_capture_stopped", {
+                "segment_path": segment_key,
+                "wav_path": wav_path,
+                "finished": finished,
+                "error": repr(stop_error) if stop_error else None,
+                "sync_plan": sync_plan,
+                "endpoint_invalidations": int(getattr(recorder, "endpoint_invalidations", 0) or 0),
+                "reconnect_attempts": int(getattr(recorder, "reconnect_attempts", 0) or 0),
+                "reconnect_successes": int(getattr(recorder, "reconnect_successes", 0) or 0),
+                "recovery_path_exercised": bool(getattr(recorder, "reconnect_attempts", 0)),
+                "wav_validation": wav_validation,
+            }, level="ERROR" if stop_error else "INFO")
+            self.write_python_loopback_audio_sync_report()
+        except Exception:
+            pass
         # Use the same observed size as the mapping decision above.
         if stop_error is not None:
             self.mark_system_audio_incomplete(
@@ -720,7 +729,6 @@ class SegmentAudioMixin:
         return prepared
 
     def mix_python_loopback_audio_into_segment(self, segment_path, wav_path, output_path):
-        has_segment_audio = self.media_has_audio_stream(segment_path)
         audio_bitrate = self.get_recording_audio_bitrate_safe()
         segment_key = str(Path(segment_path))
         metadata = self.python_loopback_sync_metadata.setdefault(segment_key, {
@@ -745,6 +753,9 @@ class SegmentAudioMixin:
             source_video_timing = self.probe_av_stream_timing(segment_path) or {}
         except Exception as exc:
             source_video_timing = {"probe_error": repr(exc)}
+        has_segment_audio = (source_video_timing["audio_stream_index"] is not None
+                             if "audio_stream_index" in source_video_timing
+                             else self.media_has_audio_stream(segment_path))
         if not metadata.get("live_audio"):
             self._check_requested_audio(segment_path, source_video_timing,
                                         mic_only=True, present=has_segment_audio)
@@ -933,6 +944,27 @@ class SegmentAudioMixin:
 
     def probe_av_stream_timing(self, path):
         """Возвращает границы первой видео- и аудиодорожки через ffprobe."""
+        cache = vars(self).get("_merge_timings")
+        if cache is None:
+            return self._probe_stream_timing(path)
+        key = Path(path)
+        def identity():
+            info = key.stat()
+            # Probing can itself update the access time.
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+        before = identity()
+        cached = cache.get(key)
+        if cached and cached[0] == before:
+            return dict(cached[1])
+        timing = self._probe_stream_timing(path)
+        if timing:
+            after = identity()
+            if before != after:
+                raise RuntimeError("Видеофайл изменился во время проверки.")
+            cache[key] = (after, dict(timing))
+        return timing
+
+    def _probe_stream_timing(self, path):
         ffprobe = self.get_ffprobe_path()
         if not ffprobe:
             return None

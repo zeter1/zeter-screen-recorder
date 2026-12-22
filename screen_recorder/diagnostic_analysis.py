@@ -12,6 +12,21 @@ import tempfile
 from .shared import NUMPY_AVAILABLE, np
 
 VISUAL_DECODE_IDLE_TIMEOUT_SECONDS = 30.0
+
+
+def _low_cadence_window(item, fps):
+    # A continuous window has >= 75% updates, so the former <55% check
+    # alone could never identify repeated pictures during continuous motion.
+    motion = float(item.get("motion_transition_fraction") or 0)
+    if motion < 0.50:
+        return False
+    observed = float(item.get("visual_update_fps_estimated") or 0)
+    repeats = float(item.get("exact_duplicate_like_ratio") or 0)
+    return observed < fps * 0.55 or (
+        motion >= 0.65 and repeats >= 0.03 and repeats * fps >= 1.99
+        and item.get("motion_pattern_classification") != "bursty_or_interrupted_motion"
+    )
+
 VISUAL_DECODE_EXIT_TIMEOUT_SECONDS = 30.0
 VISUAL_POLL_SECONDS = 0.1
 
@@ -391,8 +406,7 @@ def analyze_visual_frame_cadence(
         moving_windows = len(cadence_windows)
         low_cadence_windows = [
             item for item in cadence_windows
-            if float(item.get("motion_transition_fraction") or 0.0) >= 0.50
-            and float(item.get("visual_update_fps_estimated") or 0.0) < fps_for_time * 0.55
+            if _low_cadence_window(item, fps_for_time)
         ]
         strong_continuous_low_cadence_windows = [
             item for item in low_cadence_windows

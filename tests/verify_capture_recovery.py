@@ -22,6 +22,9 @@ from screen_recorder.app import ScreenRecorderProWin11
 
 def harness(root, ffmpeg):
     app = object.__new__(ScreenRecorderProWin11)
+    # lavfi has a single 160x96 canvas regardless of the host desktop.
+    app.get_monitor_rects = lambda: [(0, 0, 160, 96)]
+    app.get_virtual_screen_rect = lambda: (0, 0, 160, 96)
     app.ffmpeg_path = str(ffmpeg)
     app.get_ffprobe_path = lambda: str(Path(ffmpeg).with_name("ffprobe.exe" if Path(ffmpeg).suffix else "ffprobe"))
     app.events = []
@@ -151,7 +154,9 @@ def stop_check(root, ffmpeg, with_audio):
     app.start_ffmpeg_stderr_reader(process, root / f"stderr_{with_audio}.log", output, "ddagrab", 1)
     try:
         deadline = time.perf_counter() + 6
-        while (app.current_segment_last_video_frame_value or 0) < 10:
+        # Observe startup, then verify the decoded output, independent of how
+        # often this FFmpeg version flushes its progress pipe for finite input.
+        while (app.current_segment_last_video_frame_value or 0) < 1:
             assert process.poll() is None and time.perf_counter() < deadline, "first-frame timeout"
             time.sleep(0.03)
         if with_audio:
@@ -162,7 +167,9 @@ def stop_check(root, ffmpeg, with_audio):
         elapsed = time.perf_counter() - stopped
         assert process.returncode == 0 and elapsed < 4.0, (process.returncode, elapsed)
         app.validate_media_file(output)
-        decoded = checked(app, ["-i", str(output), "-map", "0:v:0", "-f", "null", "-"])
+        decoded = checked(app, ["-i", str(output), "-map", "0:v:0", "-pix_fmt", "yuv420p",
+                                "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
+        assert len(decoded) >= (5 if with_audio else 1) * 160 * 96 * 3 // 2, "short stopped video"
         assert not app.child_processes
         for thread in app.recording_progress_threads:
             thread.join(timeout=1)

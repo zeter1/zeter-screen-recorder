@@ -198,6 +198,7 @@ class SmoothnessDiagnosticsMixin:
             first_sample_for_process = True
             progress_origin = None
             last_file_write_perf = 0.0
+            last_sample_perf = 0.0
             last_written_dup = None
             last_written_drop = None
             anomaly_detail_until = 0.0
@@ -263,7 +264,16 @@ class SmoothnessDiagnosticsMixin:
                             # Keep draining the old pipe, but never credit it to a new segment.
                             current = {}
                             continue
-                        self.recording_progress_samples.append(sample)
+                        # Use every update for the watchdog but retain the previous
+                        # sampling budget on long recordings. Preserve start anchors.
+                        keep_sample = (first_sample_for_process or now_perf - process_launch_perf <= 6.0
+                                       or now_perf - last_sample_perf >= 0.45
+                                       or current.get("progress") == "end"
+                                       or sample["dup_frames"] != self.recording_progress_latest.get("dup_frames")
+                                       or sample["drop_frames"] != self.recording_progress_latest.get("drop_frames"))
+                        if keep_sample:
+                            self.recording_progress_samples.append(sample)
+                            last_sample_perf = now_perf
                         # Ограничиваем RAM, сам JSONL остаётся полным до файлового лимита.
                         if len(self.recording_progress_samples) > 30000:
                             del self.recording_progress_samples[:5000]
@@ -354,10 +364,10 @@ class SmoothnessDiagnosticsMixin:
                             anomaly_detail_until = max(anomaly_detail_until, now_perf + 10.0)
                         should_write_file = bool(
                             first_sample_for_process
-                            or elapsed_launch <= 10.0
                             or current.get("progress") == "end"
-                            or anomaly
-                            or now_perf <= anomaly_detail_until
+                            or counter_changed
+                            or ((elapsed_launch <= 10.0 or anomaly or now_perf <= anomaly_detail_until)
+                                and now_perf - last_file_write_perf >= 0.45)
                             or now_perf - last_file_write_perf >= 2.0
                         )
                     except Exception:

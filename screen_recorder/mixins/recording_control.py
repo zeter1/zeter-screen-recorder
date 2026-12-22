@@ -2,6 +2,7 @@ import math
 import stat
 
 from ..shared import *
+from ..components.recording_files import source_stamp
 from ..recording_state import RecordingState
 from .recording_session import _segment_transition
 from ..gui_dispatch import PauseResultEvent, RecordingStopEvent, report_error
@@ -1309,6 +1310,12 @@ class RecordingControlMixin:
                 raise RuntimeError("FFmpeg не завершён. Исходные сегменты оставлены для восстановления.")
             delivery.publish(self, "overlay", ())
 
+            stamp = None
+            if vars(self).get("_temp_identity"):
+                try:
+                    stamp = source_stamp(self.temp_dir)
+                except (OSError, ValueError) as exc:
+                    report_error(self, "recording.source_stamp", exc)
             candidate = self.prepare_recording_output()
             self.merge_segments()
             self.validate_media_file(candidate, label="итоговый файл")
@@ -1366,6 +1373,8 @@ class RecordingControlMixin:
                 self.validate_final_timing_summary(timing_summary)
             self.publish_recording_output()
             save_success = True
+            if stamp and self.recording_failure_reason and not vars(self).get("_unreadable_fragment"):
+                self._mark_saved_session(self.temp_dir, self.output_path, stamp)
             if vars(self).get("_temp_identity") and not self.recording_failure_reason:
                 try:
                     path = Path(self.output_path)
@@ -1632,13 +1641,17 @@ class RecordingControlMixin:
         with self.process_lock:
             process = self.process
 
-        # Stop sampling now. Writing the video trailer can take up to 30 s.
         tracks = vars(self).get("live_audio_tracks")
-        for track in (tracks or {}).values():
-            try:
-                track.request_stop()
-            except Exception as exc:
-                report_error(self, "stop_current_segment.audio_signal", exc)
+
+        def signal_audio():
+            for track in (tracks or {}).values():
+                try:
+                    track.request_stop()
+                except Exception as exc:
+                    report_error(self, "stop_current_segment.audio_signal", exc)
+
+        if process is None or self.current_segment_engine == "dxcam":
+            signal_audio()
         if process is None:
             if tracks is not None:
                 self.stop_python_loopback_for_current_segment()
@@ -1735,15 +1748,23 @@ class RecordingControlMixin:
             self.dxcam_thread = None
             self.dxcam_camera = None
         else:
+            # FFmpeg processes q between capture ticks. Keep the two audio
+            # clocks running only for that bounded tail, never for a slow trailer.
+            deadline = time.monotonic() + 30.0
             try:
                 if process.stdin:
                     process.stdin.write(b"q\n")
                     process.stdin.flush()
-                    # Явный EOF: без close() FFmpeg может ждать stdin и дольше
-                    # держать незакрытый контейнер.
                     process.stdin.close()
-            except Exception:
-                pass
+                    if tracks:
+                        try:
+                            process.wait(timeout=0.2)
+                        except subprocess.TimeoutExpired:
+                            pass  # The same owned process is awaited below.
+            except (OSError, ValueError) as exc:
+                report_error(self, "stop_current_segment.signal", exc)
+            finally:
+                signal_audio()
 
             try:
                 # Длинная запись на медленном диске или занятом антивирусом
@@ -1751,7 +1772,7 @@ class RecordingControlMixin:
                 # в этот момент — значит терять уже записанные данные. Даём
                 # 30 секунд; если процесс всё же не успеет, повреждённый сегмент
                 # попробует спасти try_repair_invalid_segment на финализации.
-                return_code = process.wait(timeout=30)
+                return_code = process.wait(timeout=max(0.0, deadline - time.monotonic()))
                 self.unregister_child_process(process)
                 if return_code not in (0, None):
                     self.log_message(f"FFmpeg segment stopped with return code {return_code}; segment will be validated before final merge.")

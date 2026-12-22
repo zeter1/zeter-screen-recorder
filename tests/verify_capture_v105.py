@@ -231,16 +231,22 @@ class Capture(unittest.TestCase):
         print("Tcl 10 ms timer while starting FFmpeg, actual ms", round(timers[0]*1000, 2))
 
     def test_fallback_is_async_and_exactly_once(self):
+        self._check_fallback("Failed to create duplication", True)
+
+    def test_release_frame_at_launch_uses_one_fallback(self):
+        self._check_fallback("DDA ReleaseFrame failed!", False)
+
+    def _check_fallback(self, message, initialize_failed):
         a = self._prepare_resume()
         a.get_current_recording_log_path = lambda: self.folder / "nonexistent" / "denied.log"
         def attempt(segment, backend, **kwargs):
             self.assertNotEqual(threading.get_ident(), a.gui_thread_ident)
             if backend == "ddagrab":
-                a.current_ffmpeg_stderr_tail = "Failed to create duplication"
+                a.current_ffmpeg_stderr_tail = message
                 raise RuntimeError("controlled startup failure")
             a.segments.append(segment)
         a.launch_checked_ffmpeg_segment = Mock(side_effect=attempt)
-        a.should_fallback_ddagrab_startup = Mock(return_value=True)
+        a.should_fallback_ddagrab_startup = Mock(return_value=initialize_failed)
         a.resume_recording()
         a.process_hotkey_actions()
         self.addCleanup(a._cancel_hotkey_poll)

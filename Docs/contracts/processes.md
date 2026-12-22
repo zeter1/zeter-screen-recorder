@@ -1,5 +1,13 @@
 # Паспорт: процессы
 
+## v108. Отказ захвата и блокировка результата
+
+[Классификация](../../screen_recorder/mixins/processes.py) распознаёт DDA ReleaseFrame failed только для ddagrab. При запуске без записанного фрагмента [переход на gdigrab](../../screen_recorder/mixins/recording_session.py) возможен один раз. Если уже есть данные или процесс ещё не завершён, они остаются для восстановления. Во время записи действует штатный ограниченный механизм обработки потери захвата.
+
+[Публикация](../../screen_recorder/components/recording_files.py) не перезаписывает существующий результат. Для кодов Windows 32 и 33 предусмотрено до четырёх повторов с общим ожиданием 750 мс в рабочем потоке. Отказ в доступе не считается временной блокировкой. Ошибка обычной публикации оставляет проверенный файл в папке .recording_save_*.
+
+## Основные правила
+
 - Входы: [processes.py](../../screen_recorder/mixins/processes.py) start_managed_process/run_managed_process, terminate_process_tree, force_shutdown_child_processes.
 - [process_contracts.py](../../screen_recorder/process_contracts.py) содержит ManagedProcess Protocol и ProcessRegistry: register/unregister/snapshot под существующим child_processes_lock, без создания/завершения процессов. Владелец контейнеров остаётся App. Не создавать второй реестр.
 - Метаданные процесса и идентификатор сессии не взаимозаменяемы; stale worker не должен менять новую запись.
