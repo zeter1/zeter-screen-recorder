@@ -34,11 +34,11 @@
 
 ## Рабочее пространство для записи экрана
 
-[![Запись экрана](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
+[![Запись экрана](Docs/screenshots/01-screen-recording.webp)](Docs/screenshots/01-screen-recording.webp)
 
 *Выберите монитор или область, источники звука и начните запись.*
 
-Реальный интерфейс версии v108. Снимки сделаны в изолированном экземпляре программы.
+Обновлённый интерфейс программы.
 
 <a id="features"></a>
 
@@ -144,11 +144,17 @@ Get-Content .\ZeTer-Screen-Recorder.sha256.txt
 
 ## Интерфейс программы
 
-Все снимки относятся к v108. Нажмите на изображение, чтобы увеличить.
+Обновлённый интерфейс записи, истории и плавающей панели; настройки и раздел «О программе» сняты в v108. Нажмите на изображение, чтобы увеличить.
+
+### Плавающая панель записи
+
+[![Плавающая панель записи](Docs/screenshots/05-recording-overlay.webp)](Docs/screenshots/05-recording-overlay.webp)
+
+*Управляйте микрофоном, системным звуком, инструментами, паузой и остановкой записи прямо с компактной панели.*
 
 ### Последние записи
 
-[![Последние записи](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png)
+[![Последние записи](Docs/screenshots/02-recent-recordings.webp)](Docs/screenshots/02-recent-recordings.webp)
 
 *Открывайте сохранённые видео, папки и инструменты экспорта.*
 

@@ -34,11 +34,11 @@ No separate Python or FFmpeg installation required.
 
 ## Your recording workspace
 
-[![Screen recording](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
+[![Screen recording](Docs/screenshots/01-screen-recording.webp)](Docs/screenshots/01-screen-recording.webp)
 
 *Choose a monitor or region, audio sources and start recording.*
 
-Actual v108 interface, captured in an isolated application instance.
+Updated application interface.
 
 <a id="features"></a>
 
@@ -144,11 +144,17 @@ Compare the calculated hash with the `sha256=` field in the file. A match verifi
 
 ## Application interface
 
-All screenshots are from v108. Click any image to enlarge.
+Updated recording, history and floating control panel interface; Settings and About were captured in v108. Click any image to enlarge.
+
+### Floating recording controls
+
+[![Floating recording controls](Docs/screenshots/05-recording-overlay.webp)](Docs/screenshots/05-recording-overlay.webp)
+
+*Control microphone and system audio, tools, pause and stop directly from the compact recording panel.*
 
 ### Recent recordings
 
-[![Recent recordings](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png)
+[![Recent recordings](Docs/screenshots/02-recent-recordings.webp)](Docs/screenshots/02-recent-recordings.webp)
 
 *Open saved videos, folders and export tools.*
 
