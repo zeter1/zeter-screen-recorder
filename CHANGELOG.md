@@ -1,728 +1,1174 @@
-# История изменений
+<div align="center">
 
-## Unreleased
+# 📋 История изменений ZeTer Screen Recorder
 
-### 2026-12-22T18:34:15+03:00 - ZeTer Screen Recorder v108
+**Новые возможности · исправления · стабильность · результаты проверок**
 
-Build 2026-12-22-recording-recovery-v108.
+[![Актуальная версия](https://img.shields.io/badge/Версия-v108-2563eb?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/tag/build-be134c5) [![Платформа](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square)](README.md)
+
+[Скачать программу](https://github.com/zeter1/zeter-screen-recorder/releases) · [Описание программы](README.md) · [Сообщить о проблеме](https://github.com/zeter1/zeter-screen-recorder/issues)
+
+</div>
+
+---
+
+Здесь собрана история развития ZeTer Screen Recorder (ранее Screen Recorder Pro). Версии перечислены от новых к старым; внутренние номера сборок не обязательно соответствуют отдельным опубликованным релизам GitHub.
+
+## Главное в актуальном обновлении
+
+| Версия | Основные изменения | Этапы проверок |
+| :--- | :--- | :---: |
+| **[v108](#v108)** | Восстановление MP4/MKV, сохранность исходников, синхронизация звука | 70/70 |
+| **[v107](#v107)** | Новый интерфейс, три темы, быстрые профили, пробная запись, миниатюры истории | 69/69 |
+| **[v106](#v106)** | Переключение микрофона и системного звука во время записи | 68/68 |
+| **[v105](#v105)** | Устойчивость видеозахвата, фоновые операции, надёжное сохранение | 67/67 |
+| **[v104](#v104)** | Новое название и вкладка «О программе» | — |
+
+> **О проверках:** указаны результаты, зафиксированные при разработке соответствующей версии, а не новая проверка всех сборок. RED → GREEN означает, что воспроизведённый дефект подтверждён тестом и затем тест успешно пройден после исправления. Синтетические испытания не заменяют проверки на физических устройствах.
+
+## Навигация
+
+- [🚀 22 декабря 2026 — актуальные версии](#current)
+- [🛡️ 2 декабря 2026 — стабильность и надёжность](#stability)
+- [🧰 1 декабря 2026 — архитектура и защита данных](#architecture)
+- [🎨 1 декабря 2026 — интерфейс и настройки](#interface)
+- [📚 Ранние изменения](#archive)
+
+---
+
+<a name="current"></a>
+
+## 🚀 22 декабря 2026 — актуальные версии
+
+<a name="v108"></a>
+
+### v108 — Восстановление записей после сбоев
+
+**Дата:** 22.12.2026 · 18:34:15 (UTC+3) · **Сборка:** `2026-12-22-recording-recovery-v108`
+
+**🛡️ Защита записей**
 
 - [Сохранение и восстановление](Docs/contracts/recording.md) проверяют читаемые части оборванных MP4/MKV. Повреждение отмечается в результате. Исходные фрагменты при предупреждении остаются на диске. Фрагменты временного MP4 записываются с интервалом до секунды.
 - Если уже восстановленный результат и его источники не менялись, программа пропускает повторное предложение. Для временных блокировок при выдаче готового файла добавлены [ограниченные повторы](Docs/contracts/processes.md). При сборке повторно используются сведения о потоках неизменённого файла.
+
+**🔊 Синхронизация звука**
+
 - [Остановка звука](Docs/contracts/audio.md) согласована с остановкой видео. Позднее включение микрофона перед штатной остановкой учитывается отдельно. При восстановлении короткой дорожки проверяется её реальная длина до дополнения тишиной.
+
+**🎬 Стабильность видеозахвата**
+
 - При сбое DDA ReleaseFrame на старте программа может перейти на резервный захват, если нет записанных данных. После сохранения анализ кадров замечает повторы и при непрерывном движении. Настройки FPS и фильтры захвата сохранены.
 
-Прошли все 70 этапов проверки с параметрами --full --nvenc --gui-smoke, включая [проверки v108](tests/verify_recovery_v108.py). На тестовом видеоряде при переключении источников совпали по 154 кадра и семь участков звука в сохранённом и восстановленном файлах. Плавность реального захвата 60/90 FPS, физические устройства, полноэкранные игры и EXE не проверены.
+> **Проверки: 70/70 этапов.** Прошли все 70 этапов проверки с параметрами --full --nvenc --gui-smoke, включая [проверки v108](tests/verify_recovery_v108.py). На тестовом видеоряде при переключении источников совпали по 154 кадра и семь участков звука в сохранённом и восстановленном файлах.
+>
+> **Ограничения:** Плавность реального захвата 60/90 FPS, физические устройства, полноэкранные игры и EXE не проверены.
 
-### 2026-12-22T14:48:01+03:00 - ZeTer Screen Recorder v107
+**Релиз:** [стабильная сборка v108 на GitHub](https://github.com/zeter1/zeter-screen-recorder/releases/tag/build-be134c5).
 
-Build 2026-12-22-recorder-ui-v107.
+---
+
+<a name="v107"></a>
+
+### v107 — Новый интерфейс, профили и пробная запись
+
+**Дата:** 22.12.2026 · 14:48:01 (UTC+3) · **Сборка:** `2026-12-22-recorder-ui-v107`
+
+**🎨 Интерфейс и профили**
 
 - В [главном окне](Docs/contracts/ui.md) можно выбрать монитор на схеме, увидеть границы области, сменить профиль и папку. Добавлены светлая, тёмная и системная темы, быстрые профили «Игры», «Уроки» и «Презентации». Уведомления плавно исчезают в режиме ожидания.
 - «Проба 5 с» сохраняет короткое видео в выбранную папку. Паузы исключаются из отсчёта. Настройка автоостановки обычной записи сохраняется.
+
+**🔊 Звук и история записей**
+
 - Микрофон и звук компьютера можно переключать по отдельности во время записи в главном окне и на компактной панели. Шкалы с процентами используют записываемый сигнал. Если источник недоступен, панель предупреждает об этом и подстраивает ширину под статус.
 - В [истории](Docs/contracts/history.md) карточка файла и действия следуют за выделением. Миниатюры видимых записей с локального диска загружаются по одной с пониженным приоритетом. При запуске записи загрузка отменяется. Схема мониторов не требует дополнительного захвата экрана.
 
-Прошли все 69 этапов проверки с параметрами --full --nvenc --gui-smoke, включая [проверки v107](tests/verify_dashboard_v107.py). В отдельной пятисекундной пробе с тестовым видеорядом 160 × 96 при 60 кадрах/с совпали все 300 кадров по порядку и шесть участков звука с переключением обоих источников. Плавность захвата реального рабочего стола, физические устройства и EXE не проверены.
+> **Проверки: 69/69 этапов.** Прошли все 69 этапов проверки с параметрами --full --nvenc --gui-smoke, включая [проверки v107](tests/verify_dashboard_v107.py). В отдельной пятисекундной пробе с тестовым видеорядом 160 × 96 при 60 кадрах/с совпали все 300 кадров по порядку и шесть участков звука с переключением обоих источников.
+>
+> **Ограничения:** Плавность захвата реального рабочего стола, физические устройства и EXE не проверены.
 
-### 2026-12-22T13:55:11+03:00 - ZeTer Screen Recorder v106
+---
 
-Build 2026-12-22-live-audio-v106.
+<a name="v106"></a>
+
+### v106 — Управление звуком во время записи
+
+**Дата:** 22.12.2026 · 13:55:11 (UTC+3) · **Сборка:** `2026-12-22-live-audio-v106`
+
+**🔊 Независимое управление аудиоисточниками**
 
 - В главном окне и на плавающей панели можно независимо включать и выключать микрофон и звук компьютера во время записи. В паузе переключатели задают состояние после продолжения. Списки устройств остаются заблокированными до остановки.
 - Полоски и проценты показывают уровень записываемого сигнала. Отключённый источник даёт тишину. При повторном включении программа отсекает старые отсчёты из буфера.
 - При первом включении источник открывается отдельно от видеозахвата. После выключения он может оставаться открытым до паузы или остановки. Временный WAV при 48 кГц занимает около 691 МБ в час на каждый открытый источник.
 - При сохранении и восстановлении участки с разными наборами звука сводятся по времени первого видеокадра. Для MP4 видео копируется без повторного кодирования.
 
-Прошли все 68 этапов `scripts/check_project.py --full --nvenc --gui-smoke`. В [проверке звука](tests/verify_live_audio_v106.py) совпали 154 кадра и семь участков с тестовыми тонами в каждом из двух файлов. Дополнительная проверка с подачей видео и звука в реальном времени при 60 кадрах/с подтвердила 354 кадра в исходном порядке после паузы и сохранения. Реальный рабочий стол, физические устройства и EXE не проверены.
-
-### 2026-12-22T13:25:42+03:00 - ZeTer Screen Recorder v105
+> **Проверки: 68/68 этапов.** Прошли все 68 этапов `scripts/check_project.py --full --nvenc --gui-smoke`. В [проверке звука](tests/verify_live_audio_v106.py) совпали 154 кадра и семь участков с тестовыми тонами в каждом из двух файлов. Дополнительная проверка с подачей видео и звука в реальном времени при 60 кадрах/с подтвердила 354 кадра в исходном порядке после паузы и сохранения.
+>
+> **Ограничения:** Реальный рабочий стол, физические устройства и EXE не проверены.
 
-Build 2026-12-22-capture-stability-v105.
+---
 
-**Запись**
+<a name="v105"></a>
 
-1. Резервный захват GDI проверяет продвижение видеокадров даже при продолжающемся звуке. Число попыток восстановления ограничено.
-2. При окончательном обрыве системного звука индикатор предупреждает пользователя во время записи. Доступное видео остаётся в работе.
-3. Ошибка файла журнала не останавливает чтение stderr FFmpeg, смешивание звука и сборку.
-4. Устранено пересечение предварительного захвата с основной записью. При отставании FFmpeg откладываются дополнительные опросы нагрузки. Отчёт различает замедление и отсутствие новых кадров. Причина отставания 14 декабря не установлена.
+### v105 — Стабильность захвата, сохранения и интерфейса
 
-**Сохранение**
+**Дата:** 22.12.2026 · 13:25:42 (UTC+3) · **Сборка:** `2026-12-22-capture-stability-v105`
 
-5. Обрыв микрофона определяется до подмешивания системной дорожки и добавления тишины.
-6. Отсутствие выбранного звука отражается в предупреждении. Исходные сегменты остаются доступными.
-7. Пересборка повреждённого контейнера сохраняет параметры восстановления DXGI и связь с системным звуком.
-8. Пока завершение записывающего процесса не подтверждено, сборка и новый запуск блокируются.
-9. Для одного MP4 с небольшим избытком AAC-LC доступно копирование потоков без перекодирования. Если проверка не пройдена, используется прежнее выравнивание исходника.
-
-**Отклик интерфейса**
-
-10. Создание FFmpeg и проверка запуска выполняются в фоне при начале, продолжении и автоматическом восстановлении.
-11. Медленные диагностические запросы вынесены из потока окна.
-12. Окно настроек получает свободное место и оценку длительности из одного фонового запроса. Ответ для старой папки отбрасывается.
-13. Индикаторы показывают последние значения текущего поколения. Одинаковые показания таймера не вызывают перерисовку.
-14. Успешная сессия очищается в фоне по списку проверенных файлов. При предупреждении или сбое исходники остаются на диске.
-
-Проверено 67 из 67 этапов `scripts/check_project.py --full --nvenc --gui-smoke`, включая 18 тестов [v105](tests/verify_capture_v105.py). На тестовой записи с двумя сценами и двумя тонами проверены пауза, продолжение и немедленная остановка. Исходные настройки качества, фильтры, частота кадров и битрейт сохранены. Реальные рабочий стол, устройства и EXE не проверялись.
-
-### 2026-12-02T19:56:36+03:00 - ZeTer Screen Recorder v104
+**🎬 Запись**
 
-Build 2026-12-02-about-branding-v104.
-- Changed: новое название в главном окне, трее и текстах диагностики.
-- Changed: файл запуска `ZeTer Screen Recorder.py`, пути автозапуска и имя будущей сборки Windows.
-- Added: отдельная вкладка «О программе» с версией, контактами и социальными сетями разработчика.
-
-### 2026-12-02 - Automatic restart delivery ownership v103
-
-Build 2026-12-02-restart-delivery-v103.
-- Preserve worker completion in a one-shot token bound to GUI thread, generation, session and queue identity, even when all bounded queue publication attempts fail.
-- Common GUI pump delivers pending restart completion if the specialized recurring poll cannot be scheduled; retire ownership before cancellation and reject stale/foreign claims.
-- No media retry, no worker-side Tk, no changes to protected capture algorithms, recording_session, MRO or architecture contract.
-- 3 RED -> GREEN; 15 targeted tests, 150 repeats, 455 neighboring, clean hidden Tk 6/6 and full 66/66 PASS twice.
-- Acceptance: 985 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v103-build-piuosdas/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Automatic restart worker publication retry v102
+- Резервный захват GDI проверяет продвижение видеокадров даже при продолжающемся звуке. Число попыток восстановления ограничено.
+- При окончательном обрыве системного звука индикатор предупреждает пользователя во время записи. Доступное видео остаётся в работе.
+- Ошибка файла журнала не останавливает чтение stderr FFmpeg, смешивание звука и сборку.
+- Устранено пересечение предварительного захвата с основной записью. При отставании FFmpeg откладываются дополнительные опросы нагрузки. Отчёт различает замедление и отсутствие новых кадров. Причина отставания 14 декабря не установлена.
 
-Build 2026-12-02-restart-worker-v102.
-- Preserve primary close/commit error before optional diagnostics.
-- Bound result publication retry to three attempts; tolerate full/empty race and transient eviction or enqueue rejection.
-- Do not retry media close, commit or start; GUI completion remains v101-gated.
-- Preserve previous tests byte-for-byte; only _automatic_segment_restart_worker changed in production logic.
-- 9 RED -> GREEN; 12 targeted tests, 120 repeated executions, 443 neighboring tests, hidden Tk restart worker 5/5, full 65/65 PASS twice.
-- Acceptance: 970 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v102-build-0ipuamrz/FINAL_ACCEPTANCE.json.
+**💾 Сохранение**
 
-### 2026-12-02 - Automatic restart recurring poll ownership v101
-
-Build 2026-12-02-restart-poll-v101.
-- Gate recurring poll on generation, session, queue and live transition.
-- Authorize only successfully scheduled callbacks; suppress duplicates and stale delivery, retry transient scheduling once.
-- Preserve a selected result on queue read failure and deferred intent on total scheduling failure.
-- Preserve previous tests byte-for-byte; only _poll_automatic_segment_restart_result changed in production logic.
-- 13 RED -> GREEN; 16 targeted tests, 160 repeated executions, 427 neighboring tests, hidden Tk restart poll 4/4, full 64/64 PASS twice.
-- Acceptance: 958 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v101-build-m8i5auan/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Automatic restart launch transaction v100
-
-Build 2026-12-02-restart-launch-v100.
-- Register initial GUI result poll before worker launch; bound launch attempts and suppress revoked late entry.
-- Route total pre-entry failure into existing salvage; isolate optional diagnostic and control failures.
-- Preserve all previous tests byte-for-byte; only request_automatic_segment_restart changed in production logic.
-- 18 RED -> GREEN; 21 targeted tests, 210 repeated executions, 427 neighboring tests, hidden Tk restart launch 4/4, full 63/63 PASS twice.
-- Acceptance: 942 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v100-build-htli6r2v/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Automatic segment restart completion v99
-
-Build 2026-12-02-restart-completion-v99.
-- Preserve available-segment salvage despite diagnostic, problem-log and primary startup logger failure.
-- Commit flags before deferred stop/auto-stop/exit; isolate optional feedback and prevent recursive/stale completion from overwriting current session.
-- Preserve media/process ownership and prior tests byte-for-byte; only _finish_automatic_segment_restart changed in production logic.
-- 17 RED -> GREEN; 22 targeted tests, 220 repeated executions, 406 neighboring tests, hidden Tk restart completion 4/4, full 62/62 PASS twice.
-- Acceptance: 921 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v99-build-n48ikigh/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Resume transition completion v98
-
-Build 2026-12-02-resume-transition-v98.
-- Preserve deferred Stop, auto-stop and save-before-exit intent on both resume success and failure.
-- Claim transition before optional feedback; reject reentry and stale session completion, preserve primary startup error, restore controls.
-- Preserve startup/media process ownership and all previous tests byte-for-byte; only resume_recording changed in production logic.
-- 18 RED -> GREEN; 22 targeted tests, 220 repeated executions, 384 neighboring tests, hidden Tk resume transition 4/4, full 61/61 PASS twice.
-- Acceptance: 899 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v98-build-ew16ojbl/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Pause worker launch transaction v97
-
-Build 2026-12-02-pause-launch-v97.
-- Bound pause-worker launch attempts; arbitrate worker entry versus revocation to prevent duplicate segment closure.
-- Restore recording state and prior handle when no worker entered, preserve timers, and deliver pending stop/auto-stop/exit intent.
-- Isolate optional diagnostic/widget/timer failures. Preserve all prior tests byte-for-byte; only pause_recording changed in production logic.
-- 20 RED -> GREEN; 23 targeted tests, 230 repeated executions, 362 neighboring tests, hidden Tk pause launch 4/4, full 60/60 PASS twice.
-- Acceptance: 877 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v97-build-x5f6qg5s/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Pause worker GUI handoff v96
+- Обрыв микрофона определяется до подмешивания системной дорожки и добавления тишины.
+- Отсутствие выбранного звука отражается в предупреждении. Исходные сегменты остаются доступными.
+- Пересборка повреждённого контейнера сохраняет параметры восстановления DXGI и связь с системным звуком.
+- Пока завершение записывающего процесса не подтверждено, сборка и новый запуск блокируются.
+- Для одного MP4 с небольшим избытком AAC-LC доступно копирование потоков без перекодирования. Если проверка не пройдена, используется прежнее выравнивание исходника.
 
-Build 2026-12-02-pause-handoff-v96.
-- Transfer pause completion through a session-owned one-shot GUI token instead of worker root.after.
-- Preserve the result across ordinary queue publication failure, deduplicate replay and reject stale/shutdown callbacks; isolate worker error logging.
-- Preserve prior pause completion, duration commit, auto-stop and save/exit behavior. Migrate one old fixture to explicit GUI delivery without changing its assertions.
-- 12 RED -> GREEN; 15 targeted tests, 150 repeated executions, 339 neighboring tests, hidden Tk pause handoff 4/4, full 59/59 PASS twice.
-- Acceptance: 854 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v96-build-4ttosy8r/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Recording stop launch v95
-
-Build 2026-12-02-stop-launch-v95.
-- Bound save-worker launch attempts; arbitrate worker entry versus revocation to prevent duplicate media work even if start raises after entry.
-- Preserve recording/paused state, process, segments, save snapshot and exit intent when no worker entered; restore GUI for explicit retry.
-- Isolate optional diagnostic, widget and timer failures; preserve pending timers until accepted launch, do not restart a consumed auto-stop or an initiating watchdog.
-- 22 RED -> GREEN; 25 targeted tests, 250 repeated executions, 321 neighboring tests, hidden Tk stop launch 3/3, full 58/58 PASS twice.
-- Acceptance: 839 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v95-build-2sc44b6e/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Recording stop worker GUI handoff v94
-
-Build 2026-12-02-worker-handoff-v94.
-- Transfer overlay stop and terminal save result through session-owned one-shot GUI delivery instead of worker root.after.
-- Preserve result on ordinary queue publication failure, deduplicate replay and reject stale/shutdown callbacks; isolate overlay errors.
-- Preserve all prior test methods and assertion ASTs while migrating four fixture files to explicit GUI delivery.
-- 11 RED -> GREEN; 14 targeted tests, 140 repeated executions, 256 neighboring tests, hidden Tk worker handoff 3/3, full 57/57 PASS twice.
-- Acceptance: 814 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v94-build-bsf5rbig/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Recording worker diagnostics v93
-
-Build 2026-12-02-worker-diagnostics-v93.
-- Isolate optional diagnostic exceptions around recording stop, timing warnings, publication cleanup, quarantine, and GUI result scheduling.
-- Preserve successful atomic publication and genuine validation failures; preserve original segments and candidate on quarantine failure.
-- 13 RED -> GREEN; 16 targeted tests, 160 repeated executions, 238 neighboring tests, full 56/56 PASS twice.
-- Acceptance: 800 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v93-build-mdcdooac/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 - Finalization exit handoff v92
-
-Build 2026-12-02-finalize-exit-v92.
-- Protect GUI finalization from duplicate/reentrant delivery and optional diagnostic/status failures. Defer real exit requests during completion feedback.
-- Recheck exit intent, idle state and session ownership; one-shot after_idle registration, bounded retry, failed registration invalidation and no early delivery.
-- 17 RED -> GREEN; 20 targeted tests, 200 repeated executions, 239 neighboring tests, hidden Tk finalization exit smoke PASS, full 55/55 PASS twice.
-- Acceptance: 784 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v92-build-fs22i064/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 — Pause-transition exit lifecycle v91
-
-Сборка 2026-12-02-pause-exit-v91.
-- Deferred pause-transition exit owns a one-shot retry token. Invalidate before cancel; consumed or stale callbacks cannot repeat stop or schedule another chain.
-- Recheck transition after status and scheduling; bounded retry, diagnostic isolation and reentry guard preserve the original save-before-exit contract. Manual exit retires old timer before ordinary stop/exit.
-- 14 RED -> GREEN; 17 targeted tests, 170 repeated executions, 219 neighboring tests, hidden Tk pause exit smoke PASS, full 54/54 PASS twice.
-- Приёмка: 764 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v91-build-9uyjmxop/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 — Shutdown poll lifecycle v90
-
-Сборка 2026-12-02-shutdown-poll-v90.
-- GUI completion poll uses one-shot tokens, bounded scheduling retry and a claim-before-destroy gate. Duplicate, stale and reentrant callbacks cannot create another poll chain or destroy twice.
-- Worker only sets its existing completion Event; explicit GUI-side exit calls can recover a stranded completion poll, never start another worker. Ordinary Tk failures are reported best effort; a completed worker can finish immediately after a failed schedule.
-- 10 RED -> GREEN; 15 targeted tests, 150 repeated executions, 202 neighboring tests, hidden Tk completion smoke PASS, full 53/53 PASS twice.
-- Приёмка: 747 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v90-build-7px1vcrp/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 — Shutdown cleanup v89
-
-Сборка 2026-12-02-shutdown-cleanup-v89.
-- Idle exit claims shutdown before optional diagnostics; deferred recording exit rejects reentry and rechecks state before stopping. Failed stop remains retryable and does not force exit.
-- Diagnostic failure and independent cancellation/cleanup failure cannot block later owned cleanup steps; screenshot joins and frozen-image release are independent.
-- Status update failure no longer moves background cleanup onto GUI; actual worker-start failure retains the existing synchronous fallback.
-- 20 RED -> GREEN; 24 targeted tests, 240 repeated executions, 187 neighboring tests, full 52/52 PASS twice.
-- Приёмка: 732 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v89-build-re07g5gi/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 — GUI poll lifecycle v88
-
-Сборка 2026-12-02-gui-poll-lifecycle-v88.
-- GUI owns a one-shot poll token; manual calls cancel and invalidate the old timer, consumed/stale callbacks cannot create another chain, nested entry cannot reorder FIFO dispatch.
-- Poll scheduling retries once after an ordinary Tk.after failure; stale callbacks registered before a raised exception cannot claim a later retry. Shutdown invalidates the timer before other cleanup and rechecks state between GUI stages.
-- 12 RED -> GREEN; 15 targeted tests, 150 repeated executions, 116 neighboring tests, hidden Tk poll PASS, full 51/51 PASS twice.
-- Приёмка: 708 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v88-build-lnbwxy2f/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 — Hotkey delivery v87
-
-Сборка 2026-12-02-hotkey-delivery-v87.
-- Backend dedupe commits after successful queue insertion under the existing lock; diagnostics occur outside lock. Record/pause status cannot prevent action; state rechecked before delivery.
-- Temporary capture owns hook before feedback, failed result publication permits retry in same generation, unhook failure retains handle, validation and feedback errors do not strand old registration.
-- Raw inputs read before release, normalization after successful independent release. Startup recovery jobs are generation-gated and consumed once, each schedule failure isolated.
-- 22 RED -> GREEN; 26 targeted tests, 260 repeated executions, 101 neighboring tests, full 50/50 PASS twice. Initial candidate rejected by v65 regression; unchanged v65 test passed in revised candidate.\n- Приёмка: 693 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v87-build-jrojwe8_/FINAL_ACCEPTANCE.json.
-
-### 2026-12-02 — Screenshot lifecycle v86
-
-Сборка 2026-12-02-screenshot-lifecycle-v86.
-- Screenshot request phases and token gate stale callbacks, duplicate results and reentry during completion. Ownership transfers once; shutdown cancels undelivered image.
-- Snapshot/copy outcome survives optional diagnostics and GUI failures; a per-request pending result provides fallback when queue publication fails. Selector terminal callback preserves original error.
-- 31 RED -> GREEN; 33 targeted tests, 330 repeated executions, full 49/49 PASS twice. Synthetic PIL and mocked native capture/clipboard.\n- Приёмка: 667 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v86-build-jb0c0ypy/FINAL_ACCEPTANCE.json.
+**⚡ Отзывчивость интерфейса**
 
-### 2026-12-02 — Timer lifecycle v85
+- Создание FFmpeg и проверка запуска выполняются в фоне при начале, продолжении и автоматическом восстановлении.
+- Медленные диагностические запросы вынесены из потока окна.
+- Окно настроек получает свободное место и оценку длительности из одного фонового запроса. Ответ для старой папки отбрасывается.
+- Индикаторы показывают последние значения текущего поколения. Одинаковые показания таймера не вызывают перерисовку.
+- Успешная сессия очищается в фоне по списку проверенных файлов. При предупреждении или сбое исходники остаются на диске.
 
-Сборка 2026-12-02-timer-lifecycle-v85.
-- Auto-stop timer callback consumes scheduled ownership once, rejects stale generation and shutdown, and rechecks after synchronous Tk status traces. Pending transition delivery remains one-shot. Failed scheduling/cancel diagnostics are best effort; stale returned handle is cancelled.
-- Countdown guards cancellation before creation, after layout and each update; cleanup in finally, best-effort withdraw if destruction fails. Existing synchronous countdown duration, visual styling, and optional nature unchanged.
-- 14 original RED + 4 additional RED -> GREEN; 36 targeted tests, 360 repeated executions, neighboring suites 112/112 PASS, full 48/48 PASS twice. Four isolated real hidden Tk scenarios; no capture/hardware changes.
-- Приёмка: 634 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v85-build-lk71718w/FINAL_ACCEPTANCE.json.
+> **Проверки: 67/67 этапов.** Проверено 67 из 67 этапов `scripts/check_project.py --full --nvenc --gui-smoke`, включая 18 тестов [v105](tests/verify_capture_v105.py). На тестовой записи с двумя сценами и двумя тонами проверены пауза, продолжение и немедленная остановка. Исходные настройки качества, фильтры, частота кадров и битрейт сохранены.
+>
+> **Ограничения:** Реальные рабочий стол, устройства и EXE не проверялись.
 
-### 2026-12-02 — FFmpeg capability cache v84
+---
 
-Сборка 2026-12-02-capability-cache-v84.
-- Exact encoder/filter/input-device and typed AVOption listing recognition; reject output-only devices, mismatched encoder help and nonzero or unrecognized output. Unknown results return False without negative cache; recognized successful negative results still cached.
-- Shared capability probe retains GUI nonblocking policy and checks cooperative shutdown before probing and publishing. Optional diagnostic failures do not change probe outcome.
-- Existing explicit encoder fallback preference, capture backend policy, audio fallback, preflight version-cache policy and recording commands unchanged.
-- 12 original RED + 7 additional RED -> GREEN; 33 targeted tests, 330 repeated executions, neighboring suites 141/141 PASS, full 47/47 PASS twice. Real FFmpeg introspection only; hardware NOT_VERIFIED.
-- Приёмка: 598 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v84-build-sb_pmw7j/FINAL_ACCEPTANCE.json.
+<a name="stability"></a>
 
-### 2026-12-02 — Managed process cleanup v83
+## 🛡️ 2 декабря 2026 — стабильность и надёжность
 
-Сборка 2026-12-02-process-cleanup-v83.
-- _run_owned_process: primary CompletedProcess/exception is independent of secondary terminate/poll/unregister/pipe-close exceptions; each stream close attempted separately after observed exit.
-- register_child_process, force_shutdown_child_processes, terminate_process_tree: optional diagnostics do not interrupt late registration or sweep of remaining children. Live/unknown children retain registry ownership.
-- Recheck poll before PID-based taskkill fallback; skip PID-based command if child already exited or liveness unknown. Existing timeout/kill/registry scope unchanged, not an atomic PID identity guarantee.
-- 9 original RED + 3 fallback RED -> GREEN; 25 targeted tests, 250 repeated executions, neighboring suites 131/131 PASS, full 46/46 PASS twice. Real bounded synthetic children plus injected failure paths; hardware NOT_VERIFIED.
-- Приёмка: 565 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v83-build-qi_2tu8p/FINAL_ACCEPTANCE.json.
+<a name="v104"></a>
 
-### 2026-12-02 — Managed Popen ownership v82
+### v104 — Новое название и раздел «О программе»
 
-Сборка 2026-12-02-managed-popen-v82.
-- start_managed_process: optional diagnostics and formatting isolated from the real spawn and handle delivery. Original spawn exceptions preserved, independent logging attempts, metadata/kwargs/expected_returncodes contract retained.
-- unregister_child_process: only confirmed exit removes child and metadata; live/unknown poll retains registry ownership; failed registry/log callbacks do not replace the primary result. Finish event is best effort after removal.
-- _spawn_owned_process, registry lock, process shutdown gate, managed run, commands and physical capture/audio/MRO unchanged.
-- 8 original RED + 3 registry RED -> GREEN; 29 targeted tests, 290 repeated executions, neighboring suites 136/136 PASS, full 45/45 PASS twice. Real bounded synthetic children plus injected failure paths; hardware NOT_VERIFIED.
-- Приёмка: 540 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v82-build-2mnmgqqe/FINAL_ACCEPTANCE.json.
+**Дата:** 02.12.2026 · 19:56:36 (UTC+3) · **Сборка:** `2026-12-02-about-branding-v104`
 
-### 2026-12-02 — Preflight resilience v81
+- **Изменено:** новое название в главном окне, трее и текстах диагностики.
+- **Изменено:** файл запуска `ZeTer Screen Recorder.py`, пути автозапуска и имя будущей сборки Windows.
+- **Добавлено:** отдельная вкладка «О программе» с версией, контактами и социальными сетями разработчика.
 
-Сборка 2026-12-02-preflight-resilience-v81.
-- Независимая проверка FFmpeg version, H.264/HEVC, encoder options, ddagrab warmup и WASAPI; обе проверки encoder перед options, stop gates при завершении приложения.
-- Отказ Thread constructor/start и optional logger оставляет retryable preflight. Поздний результат -version после замеченного shutdown не переписывает cache.
-- run_managed_process: best-effort диагностические события до и после _run_owned_process; отдельные журналы, сохранение исходного CompletedProcess/исключения. Реестр, kwargs, expected_returncodes и команды не изменены.
-- При отказе одного тома проверяется другой, известное low space требует решения пользователя; недоступная output folder блокирует старт независимо от logger. Неизвестная ёмкость без известного low space остаётся fail-open, с диагностикой.
-- 9 исходных RED + 11 дополнительных RED -> GREEN; 46 tests; 10 x 46 повторов PASS; соседние тесты 121/121; full 44/44 PASS twice. DXcam выключен, physical capture/audio/MRO unchanged.
-- Приёмка: 511 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v81-build-f06pf7ry/FINAL_ACCEPTANCE.json.
+---
 
-### 2026-12-02 — Problem log deletion safety v80
+<a name="v103"></a>
 
-Сборка 2026-12-02-problem-log-deletion-v80.
-- Сохраняются текущая папка записи, активные diagnostic_log_paths, их родительские объекты и указатель при активной диагностике. Cleanup откладывается при известном работающем post-save worker.
-- Проверки lstat корня и его предков, reparse points, containment, дерева и identity/size/mtime до удаления; несоответствие сохраняет объект. Не абсолютная защита TOCTOU.
-- Классификация 04, legacy/current summary и JSONL до EOF, WARN/ERROR/CRITICAL/FATAL; при неизвестной классификации сохраняем объект, если разные политики хранения требуют классификации.
-- Ссылки успешной сессии освобождаются только после подтверждённого отсутствия папки; частичный отказ сохраняет owner, refresh/diagnostics не меняют факт удаления.
-- 7 RED -> GREEN, 32 tests, 10 повторов (320/320 PASS), соседние тесты 89/89, full 43/43 PASS twice. Capture/audio/MRO/schema unchanged.
-- Приёмка: 465 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v80-build-65pf8qe9/FINAL_ACCEPTANCE.json.
+### v103 — Надёжная передача результата автоматического перезапуска
 
-### 2026-12-02 — Problem log lifecycle v79
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-restart-delivery-v103`
 
-Сборка 2026-12-02-problem-log-lifecycle-v79.
-- Размер: токен операции, rollback pending при ошибке Tk/Thread, устаревшие результаты игнорируются; ошибка worker доставляется как total=None.
-- Очистка: constructor/start защищены, diagnostics best-effort, refresh не блокирует предупреждение о сбое, повторные запросы и shutdown проверяются.
-- 6 RED -> GREEN, 28 tests, 10 повторов (280/280 PASS), 500 циклов на прогон. Full 42/42 PASS twice. Алгоритм удаления файлов, запись и звук не изменены.
-- Приёмка: 433 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v79-build-4r7k6j2u/FINAL_ACCEPTANCE.json.
+- Результат завершения фоновой операции сохраняется в одноразовом маркере, привязанном к потоку интерфейса, поколению, сессии и очереди, даже если все ограниченные попытки передачи в очередь не удались.
+- Общий обработчик событий интерфейса доставляет результат, когда специальный опрос невозможно запланировать; старые и чужие запросы отклоняются, право на выполнение отзывается до отмены.
+- Повторная обработка медиа и обращение к Tk из фонового потока не добавлены; защищённые алгоритмы захвата, `recording_session`, MRO и архитектурный контракт не изменены.
 
-### 2026-12-02 — Annotation toolbar lifecycle v78
+> **Проверки:** 3 RED → GREEN; 15 целевых тестов, 150 повторов, 455 смежных тестов, скрытый Tk — 6/6; полный прогон 66/66 дважды.
+>
+> **Приёмка:** 985 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v103-build-piuosdas/FINAL_ACCEPTANCE.json`.
 
-Сборка 2026-12-02-toolbar-lifecycle-v78.
+---
 
-- Отложенные Start/Pause/Stop привязаны к текущему owner, recording_session_id и состоянию сессии. Один pending request, claim-before-delivery, повторные/stale callbacks игнорируются. Stop может вытеснить pending Pause, а native App stop сохраняет поддержку переходов.
-- Stop сразу деактивирует карандаш и прерывает штрих, отменяет pending layer show, скрывает оба окна до after(0). Ошибка scheduler/diagnostics не должна вернуть перехват; восстановление controls, повторная команда разрешена. Failed native release остаётся у владельца.
-- Autohide generation инвалидируется до отмены job, при hover/drag/pin/hide/destroy; устаревшие callbacks не сбрасывают новый job.
-- Clear завершает штрих даже при отказе Canvas или diagnostics; ошибка сообщается, pen mode сохраняется.
-- 6 RED -> GREEN, 29 tests, 10 повторов (290/290 PASS), 500 циклов stale/current action+hide на прогон; реальный isolated offscreen Tk stop fixture, actual recording mocked. Capture/audio/MRO unchanged.
+<a name="v102"></a>
 
-- Приёмка: full regression 41/41 PASS twice, 405 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Evidence: work/v78-build-i5_fqprw/FINAL_ACCEPTANCE.json.
+### v102 — Повтор передачи результата фонового перезапуска
 
-### 2026-12-02 — Annotation geometry v77
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-restart-worker-v102`
 
-Сборка 2026-12-02-annotation-geometry-v77.
+- Основная ошибка закрытия или фиксации сегмента сохраняется до необязательной диагностики.
+- Передача результата повторяется не более трёх раз; учтены гонки заполненной/пустой очереди, временное вытеснение и отказ добавления.
+- Закрытие, фиксация и запуск медиа не повторяются; завершение в интерфейсе защищено правилами v101. Прежние тесты сохранены побайтно; изменён только `_automatic_segment_restart_worker`.
 
-- Drawing overlay и mouse blocker используют один virtual-desktop rect; абсолютное размещение Tk с отрицательными координатами; Canvas получает локальные координаты.
-- Перехватчик остаётся скрытым, пока Canvas не отображён с правильной геометрией. Bounded GUI retry, generation/token guards, отмена при hide/destroy/смене геометрии, fail closed при timeout или отказе alpha.
-- При отказе transparency/withdraw/destroy сохраняется владение неосвобождённым окном; повторная активация не создаёт дубликат до cleanup.
-- Пересечение отрезка с cached toolbar rect разрывает линию, включая касание границы; изменение origin перебазирует рисунок при повторной активации.
-- 6 RED → GREEN, 23 tests, 10 повторов (230/230 PASS), synthetic stroke stress 500 cycles, real isolated Tk geometry/stroke fixture; physical multi-monitor/DPI and hooks NOT_VERIFIED. Full regression 40/40 PASS, 376 unittest; frozen GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact.
+> **Проверки:** 9 RED → GREEN; 12 целевых тестов, 120 повторов, 443 смежных теста, скрытый Tk — 5/5; полный прогон 65/65 дважды.
+>
+> **Приёмка:** 970 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v102-build-0ipuamrz/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-02 — Annotation ownership v76
+---
 
-Сборка 2026-12-02-annotation-ownership-v76.
+<a name="v101"></a>
 
-- App публикует владельца AnnotationOverlay до создания Tk окон; partial startup failure идёт через cleanup. Shutdown gate, failed destroy retains owner for retry, no second owner until release confirmed.
-- Escape callback передаёт AnnotationEscapeEvent с identity и generation карандаша; stale/inactive/destroyed events игнорируются при enqueue и GUI delivery. Legacy string route сохраняется.
-- Destroy инвалидирует generation, пытается withdraw и destroy каждого окна независимо, сохраняет failed handles, освобождает Escape hook только после success; ошибки диагностики не мешают cleanup.
-- Владение Tk write traces: trace handles сохраняются при failed removal, повторная очистка; удаляются только собственные ссылки extra_audio_combos. Реальный Tk fixture без hooks.
-- 16 tests, 15 RED на v75; full regression 39/39 PASS, 353 unittest; 10 x 16 repeat checks PASS; queue stress 100 cycles/2000 events PASS; frozen general/settings GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Stable capture/audio unchanged.
+### v101 — Защита опроса результата перезапуска
 
-### 2026-12-01 — UI edges v75
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-restart-poll-v101`
 
-Сборка 2026-12-01-ui-edges-v75.
+- Периодический опрос проверяет поколение, сессию, очередь и активный переход.
+- Допускаются только успешно запланированные обратные вызовы; дубликаты и устаревшие результаты подавляются, временный сбой планирования допускает один повтор.
+- Выбранный результат сохраняется при сбое чтения очереди, отложенное намерение — при полном отказе планирования. Прежние тесты сохранены побайтно; изменён только `_poll_automatic_segment_restart_result`.
 
-- Webcam FFmpeg: публикация результата конвертации атомарна относительно timeout, после timeout stale frame/status не публикуются. Отдельное владение stdout до подтверждения close даже после exit; ошибка close диагностируется владельцем, включая позднее завершение reader и отказ Thread.start.
-- Annotation overlay: кэш hit test под lock, полуоткрытые bounds исключают пустые rect и правую/нижнюю границы; при попадании в control прерывается сегмент линии. Не рисовать мост при выходе из control.
-- Destroy: отмена settle job, сброс cached rect, запрет устаревших layout/hide/periodic callbacks и webcam toggle старого владельца, включая reentrant destroy.
-- Reset after recording: clear/hide/show/update независимы от отказов друг друга и logger; hide пытается withdraw обоих окон даже при отказе первого.
-- 16 целевых тестов (14 RED на v74), 27 соседних webcam tests PASS. Full regression 38/38 PASS, 337 unittest; 10 x 16 repeat checks PASS; source webcam GUI fixture 7/7, frozen general/settings GUI 10/10; 60 embedded sources and FFmpeg/FFprobe exact. Capture/audio unchanged.
+> **Проверки:** 13 RED → GREEN; 16 целевых тестов, 160 повторов, 427 смежных тестов, скрытый Tk — 4/4; полный прогон 64/64 дважды.
+>
+> **Приёмка:** 958 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v101-build-m8i5auan/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01 — Webcam ownership v74
+---
 
-Сборка 2026-12-01-webcam-ownership-v74.
+<a name="v100"></a>
 
-- Tk selection snapshot и bounded frame/status queues; GUI-only polling, отмена без native release/join в GUI.
-- Блок повторного открытия при живом worker/неосвобождённом ресурсе; stale callbacks настроек не переключают новое окно.
-- Ограничены подряд неудачные чтения OpenCV; ошибки conversion не публикуют неверные кадры. FFmpeg preview: отдельный reader, timeout, stop/cleanup, short frame/EOF не считаются успехом.
-- 27 целевых проверок, первоначальные 10 RED -> GREEN. Реальный synthetic Python child для заблокированного stdout; native camera, hotplug и реальный драйвер NOT_VERIFIED.
-- Стабильный захват и аудио не изменены. Полная регрессия 37/37 PASS, 321 unittest; GUI EXE 10/10, реальный изолированный Tk webcam fixture 7/7. 60 embedded sources и FFmpeg/FFprobe exact. Физические устройства NOT_VERIFIED.
+### v100 — Безопасный запуск автоматического перезапуска
 
-### 2026-12-01 — Diagnostic jobs v73
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-restart-launch-v100`
 
-Сборка 2026-12-01-diagnostic-jobs-v73.
+- Первый опрос результата регистрируется в интерфейсе до запуска фонового потока. Попытки запуска ограничены, поздний вход отменённого исполнителя подавляется.
+- При полном отказе до входа исполнителя применяется существующее восстановление доступных данных; ошибки диагностики и элементов управления изолированы.
+- Прежние тесты сохранены побайтно; изменён только `request_automatic_segment_restart`.
 
-- Отдельный bounded rawvideo reader (очередь 4 кадра), cooperative cancel/timeout при чтении и ожидании FFmpeg; при отказе terminate ownership остаётся в managed registry, не блокировать worker на close.
-- Post-save worker: terminal status при cancel/start/analysis failure, busy не снимается запросом отмены; stale worker не снимает busy новой задачи. Detached decode сохраняет команду/stderr в собственном отчёте, не пишет в текущий 02.
-- Атомарные post-diagnostic reports без воссоздания удалённых папок; независимые попытки записи, ошибки отражаются в primary report и frozen events, не объявляются success.
-- 22 новых tests, 9 подтверждённых RED, 12 повторных таймаутов реальных синтетических дочерних процессов. Захват и аудио не изменены.
+> **Проверки:** 18 RED → GREEN; 21 целевой тест, 210 повторов, 427 смежных тестов, скрытый Tk — 4/4; полный прогон 63/63 дважды.
+>
+> **Приёмка:** 942 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v100-build-htli6r2v/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01 — Diagnostic integrity v72
+---
 
-Сборка 2026-12-01-diagnostic-integrity-v72.
+<a name="v99"></a>
 
-- Фоновый visual-анализ использует только переданные пути и FPS/тайминг своей сессии, не пишет в отчёты новой записи.
-- Пустой и усечённый rawvideo больше не получают status ok; исходный ненулевой exit FFmpeg сохраняется при сбое optional log. Ошибка логирования фиксируется в результате.
-- Отсутствующие PTS/DTS, dup/drop и progress не считаются положительными доказательствами. Предварительная отмена не запускает декодер.
-- 12 целевых synthetic tests, 8 RED; 25 смен путей сессии. Стабильный захват и аудио не изменены.
+### v99 — Завершение автоматического перезапуска сегмента
 
-### 2026-12-01 — Hotkey ownership v71
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-restart-completion-v99`
 
-Сборка 2026-12-01-hotkey-ownership-v71.
+- Восстановление доступных сегментов сохраняется при отказах диагностики, журнала проблем и основного журнала запуска.
+- Флаги фиксируются до выполнения отложенной остановки, автоостановки или выхода. Необязательные уведомления изолированы; повторный вход и устаревшее завершение не меняют текущую сессию.
+- Владение медиа и процессами, а также прежние тесты сохранены; изменён только `_finish_automatic_segment_restart`.
 
-- hotkey_lifecycle.py: независимое освобождение owned keyboard handles и best-effort диагностика; отказ logger не теряет handle и не останавливает release остальных.
-- Запрет callback при снятии регистрации; после shutdown не запускать новые регистрации/временный hook. Устаревший callback или queued result выбора клавиши проверяется по отдельному generation.
-- Native RegisterHotKey: отмена до регистрации, безопасная диагностика в message loop, timeout не становится success от late result, живой незавершённый native thread блокирует fallback.
-- 16 целевых тестов (10 RED), mock WinAPI без регистрации реальных hooks. Стабильный захват и аудио не изменены.
+> **Проверки:** 17 RED → GREEN; 22 целевых теста, 220 повторов, 406 смежных тестов, скрытый Tk — 4/4; полный прогон 62/62 дважды.
+>
+> **Приёмка:** 921 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v99-build-n48ikigh/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01 — Refresh safety v70
+---
 
-Сборка 2026-12-01-refresh-safety-v70.
+<a name="v98"></a>
 
-- History refresh переведён на background_jobs: отдельная очередь на задачу, отмена при shutdown, release-before-delivery для coalesced generation restart. Ошибки scheduler и hint не блокируют дальнейшее обновление.
-- Device refresh сохраняет pending/notice после отказа Thread.start, retry не чаще секунды через существующий GUI pump. Обработка audio/webcam изолирована как в worker, так и в GUI; отказ logger не отменяет completion.
-- 13 regression tests, 8 исходных RED. Алгоритмы захвата и аудиозаписи не изменены.
+### v98 — Безопасное продолжение после паузы
 
-### 2026-12-01 — Background jobs v69
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-resume-transition-v98`
 
-Сборка 2026-12-01-background-jobs-v69.
+- Отложенные остановка, автоостановка и выход с сохранением выполняются как при успехе, так и при сбое продолжения записи.
+- Переход фиксируется до уведомлений; повторный вход и устаревшее завершение отклоняются, исходная ошибка запуска сохраняется, элементы управления восстанавливаются.
+- Владение запуском и медиапроцессами не изменено; прежние тесты сохранены побайтно. Изменён только `resume_recording`.
 
-- Общий GUI-owned job lifecycle для экспорта и FFprobe: начальное планирование до запуска worker, отдельный cancellation token, повторная попытка только после завершения отменённого worker, stale callbacks игнорируются. При закрытии отменяется GUI-доставка; процессы остаются в managed registry.
-- Snapshot команды экспорта до worker; cancellation проверяется перед launch, после регистрации процесса, перед валидацией и каждой попыткой публикации без overwrite.
-- 11 тестов verify_jobs_v69.py, включая 7 RED→GREEN и проверки гонок отмены/публикации.
-- Расширен изолированный реальный GUI smoke: lazy tabs, поиск/переход, отсутствие результатов, lock/readonly, deferred numeric validation и проверка сохранённых настроек.
-- Захват/синхронизация/кодеки не изменены.
+> **Проверки:** 18 RED → GREEN; 22 целевых теста, 220 повторов, 384 смежных теста, скрытый Tk — 4/4; полный прогон 61/61 дважды.
+>
+> **Приёмка:** 899 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v98-build-ew16ojbl/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01 — Dispatch contracts v68
+---
 
-Сборка 2026-12-01-dispatch-contracts-v68.
+<a name="v97"></a>
 
-- Вынесен независимый bounded GUI dispatcher; прежний mixin-фасад сохранён. Очередь доставляет действия до optional logging, сбои обработчиков и pending refresh не останавливают следующие события, shutdown не принимает старые действия.
-- Физические backend callback получают generation регистрации; устаревшие события отбрасываются при enqueue и GUI dispatch. Дедупликация screenshot привязана к поколению.
-- Добавлены stress tests очереди, дочерних процессов, реальных FFmpeg exports, отказа fsync и аварийного выхода дочернего Python. Не запускают реальный захват.
-- Architecture contract (JSON/AST) и негативные проверки защищают capture, MRO, DXcam kill switch, чистые сервисы и маршруты dispatch.
-- Опциональный --gui-smoke в runner с отдельным source-only copy, coverage учитывает только одинаковые относительные пути. Navigator индексирует literal dispatch routes.
-- Закреплён наблюдаемый набор runtime/build зависимостей Windows x64/Python 3.13; Python 3.12 оставлен отдельной CI-матрицей.
+### v97 — Защита запуска фоновой операции паузы
 
-### 2026-12-01 — Fault paths v67
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-pause-launch-v97`
 
-Сборка 2026-12-01-fault-paths-v67.
+- Ограничены попытки запуска операции паузы; согласование входа исполнителя и отмены предотвращает двойное закрытие сегмента.
+- Если исполнитель не вошёл, восстанавливаются состояние записи и прежний дескриптор; таймеры сохраняются, отложенные остановка, автоостановка и выход доставляются.
+- Ошибки диагностики, виджетов и таймеров изолированы. Прежние тесты сохранены побайтно; изменён только `pause_recording`.
 
-- Ошибка записи диагностического лога больше не блокирует регистрацию WAV или очистку невалидного WAV при завершении loopback. Якорь восстановления сохраняется независимо от лога.
-- История повторяет неудачную первичную загрузку и запрещает сохранение на основе неудачного чтения; невалидный элемент hidden не заменяет хороший backup.
-- Ошибка trim probe доставляется GUI даже при отказе logger.
-- Добавлен verify_fault_paths_v67.py и опциональный --coverage с отчётами строк и ветвей; CI настроен на сбор покрытия.
+> **Проверки:** 20 RED → GREEN; 23 целевых теста, 230 повторов, 362 смежных теста, скрытый Tk — 4/4; полный прогон 60/60 дважды.
+>
+> **Приёмка:** 877 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v97-build-x5f6qg5s/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01 — Data safety v66
+---
 
-Сборка 2026-12-01-data-safety-v66.
+<a name="v96"></a>
 
-- История: резервная копия последнего валидного предыдущего JSON, сохранение повреждённого оригинала при восстановлении, запрет перезаписи неразборчивого JSON без резервной копии. При отказе записи возвращается предыдущее состояние; UI предупреждает.
-- Корзина Windows: отдельный адаптер recording_files.py, проверка абсолютного пути, расширения, reparse points и идентичности файла; при отказе нет fallback на unlink.
-- Экспорт: отказ Thread.start снимает busy; при неподтверждённом завершении FFmpeg/FFprobe сохраняется владение процессом.
-- Новые fault-injection тесты verify_data_safety_v66.py, объединённый запрос task в inspect_project.py.
-- Не изменены алгоритмы захвата, синхронизации звука и кодирования.
+### v96 — Передача результата паузы в интерфейс
 
-### 2026-12-01 — Resource safety v65
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-pause-handoff-v96`
 
-Сборка 2026-12-01-resource-safety-v65.
+- Результат паузы передаётся через одноразовый маркер сессии в потоке интерфейса вместо вызова `root.after` из фонового потока.
+- Результат сохраняется при обычном отказе очереди; повторная доставка подавляется, устаревшие вызовы и вызовы после завершения отклоняются. Ошибки журналирования изолированы.
+- Сохранено поведение завершения паузы, фиксации длительности, автоостановки и выхода с сохранением. Одна старая тестовая фикстура переведена на явную доставку без изменения проверяемых утверждений.
 
-- Постоянные/временные keyboard hooks: не забывать handle при отказе освобождения; не регистрировать новые, пока старые не сняты; shutdown продолжает очистку при исключении.
-- FFmpeg: ненулевой exit code проверки версии больше не считается успешным; единая функция запуска preflight, ошибка Thread.start логируется и допускает повтор.
-- Индикаторы звука: защита generation/registry под lock, сбой запуска одного источника не прерывает запуск другого, сбой dispatch cleanup сохраняет child для повторной попытки.
-- Отдельный непрерывный синтетический аппаратный сценарий --continuous в scripts/check_live_recording.py. Не изменены алгоритмы захвата, записи аудио и финализации.
-- Восемь целевых regression tests (verify_maintenance_v65.py); контракты и evidence matrix обновлены.
+> **Проверки:** 12 RED → GREEN; 15 целевых тестов, 150 повторов, 339 смежных тестов, скрытый Tk — 4/4; полный прогон 59/59 дважды.
+>
+> **Приёмка:** 854 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v96-build-4ttosy8r/FINAL_ACCEPTANCE.json`.
 
+---
 
-### 2026-12-01 — Desktop audit v64
+<a name="v95"></a>
 
-Сборка 2026-12-01-desktop-audit-v64.
+### v95 — Безопасный запуск сохранения записи
 
-- Четыре подтверждённых error-path дефекта: migration settings, доставка hotkey при ошибке лога, изоляция ошибок shutdown, поздняя регистрация дочернего процесса.
-- Четыре обработчика событий выделения области вынесены с AST-идентичными телами; SelectorState TypedDict и независимые mutable collections.
-- Изолированный desktop smoke с реальным keyboard-hook и tray, отдельным marker и mutex, проверкой foreground перед отправкой тестовых клавиш, без записи экрана/звука и autorun. Реальные действия записи и скриншота заменены тестовыми endpoints.
-- Опциональный scripts/check_live_recording.py для синтетического полноэкранного теста без звука (20–3600 секунд); не запускать без явного согласия на временное окно.
-- Ревью критических silent handlers, negative tests, актуализация карты и паспортов. Остальные silent handlers и аппаратные сценарии не помечены автоматически безопасными.
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-stop-launch-v95`
 
+- Попытки запуска фонового сохранения ограничены; согласование входа исполнителя и отмены защищает от двойной обработки медиа, даже если запуск выбрасывает исключение после входа.
+- При отсутствии входа исполнителя сохраняются состояние записи/паузы, процесс, сегменты, снимок параметров сохранения и намерение выхода; интерфейс допускает явный повтор.
+- Ошибки диагностики, виджетов и таймеров изолированы. Ожидающие таймеры сохраняются до принятого запуска; уже сработавшая автоостановка и инициировавший запуск сторожевой таймер не перезапускаются.
 
-### 2026-12-01 — Сервисы, точный экспорт и отзывчивость v63
+> **Проверки:** 22 RED → GREEN; 25 целевых тестов, 250 повторов, 321 смежный тест, скрытый Tk — 3/3; полный прогон 58/58 дважды.
+>
+> **Приёмка:** 839 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v95-build-2sc44b6e/FINAL_ACCEPTANCE.json`.
 
-Сборка 2026-12-01-services-v63.
+---
 
-- History: сканирование папки и stat в одном worker; GUI generation token, coalescing, игнорирование устаревших результатов, предупреждение о неполном сканировании.
-- Export: отдельная точная обрезка H.264/AAC MP4, прежняя быстрая обрезка сохранена.
-- Processes: единый атомарный managed Popen registry, таймаут/закрытие, запрет запуска после shutdown gate, сохранение ownership при отказе terminate.
-- Diagnostics/UI: чистые frame_analysis и region_geometry helpers, AST-идентичный перенос отрисовки capture_palette; stderr в temp file, явное освобождение ресурсов и логирование отказов отчёта.
-- State: immutable RecordingSettingsSnapshot без изменения JSON и источников recording flags.
-- Tooling: triage-инвентаризация silent except, новый verify_services_v63.py, opt-in GUI smoke в изолированной копии EXE, сборка без UPX. Исправлен teardown старого теста Tkinter (GC на owner thread).
-- Stable: команды захвата, CFR, аудиоконвейер и алгоритм финализации не менялись. Результаты проверок — Docs/TEST_MATRIX.md.
+<a name="v94"></a>
 
+### v94 — Передача результата остановки и сохранения
 
-### 2026-12-01 — Аудит v62, контракты и навигация
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-worker-handoff-v94`
 
-Сборка 2026-12-01-audit-maintenance-v62.
+- Остановка слоя и итог сохранения передаются через одноразовую доставку текущей сессии в интерфейсе вместо `root.after` из фонового потока.
+- Результат сохраняется при отказе очереди, дублирующие и устаревшие вызовы отклоняются, ошибки слоя рисования изолированы.
+- Все прежние методы тестов и AST проверяемых утверждений сохранены; четыре файла фикстур переведены на явную доставку в интерфейс.
 
-- Fixed: независимая валидация строк истории; скрытые файлы не возвращаются после refresh/restart. Массив JSON и читаемость старой версией сохранены.
-- Fixed: повреждённый усечённый MKV отклоняется; FFprobe сканирует пакеты, проверяются stderr и конечная положительная длительность; первый кадр декодируется строго. Полный decode всех кадров не выполняется.
-- Refactor: 15 реализаций анализа, отчётов, правил hotkey и геометрии вынесены с AST-идентичными телами; фасады сохранены.
-- Contracts: AppSettings TypedDict и правила, can_start, ProcessRegistry на существующих контейнерах.
-- Tooling: inspect_project.py, literal dynamic refs/delegations, паспорта, известные проблемы, CI Python 3.12/3.13 и полный gate EXE. Новые негативные и нагрузочные тесты.
-- Стабильные команды захвата, CFR, кодеки, DXcam kill-switch не менялись.
-- Verification: фактические результаты v62 отдельно в Docs/TEST_MATRIX.md.
+> **Проверки:** 11 RED → GREEN; 14 целевых тестов, 140 повторов, 256 смежных тестов, скрытый Tk — 3/3; полный прогон 57/57 дважды.
+>
+> **Приёмка:** 814 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v94-build-bsf5rbig/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01 — Разделение GUI, контракты состояния и аппаратная проверка
+---
 
-Сборка 2026-12-01-modular-contracts-v61.
+<a name="v93"></a>
 
-- Refactor: UiMixin делегирует историю и настройки двум новым mixin; InstantBufferMixin — выбор области и оверлеи. 91 перенесённый метод AST-идентичен; старые фасады и API сохранены.
-- Typed contract: frozen RecordingState, RecordingFlags Protocol и RecordingPhase; три guards паузы используют снимок, 32 сочетания флагов покрыты тестом. Существующие флаги остаются источником истины.
-- Tooling: C3 MRO в AST-карте, тематические тесты архитектуры и негативные проверки аудиовосстановления.
-- Stable: команды захвата, CFR, кодирование, CoreAudio, настройки и финализация не изменены; в recording_control изменены только условия трёх guards паузы.
-- Verification: фактические результаты в Docs/TEST_MATRIX.md (v61).
+### v93 — Изоляция ошибок диагностики при сохранении
 
-### 2026-12-01 — Диагностика, экспорт, отзывчивость и навигация ИИ
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-worker-diagnostics-v93`
 
-Сборка 2026-12-01-ai-maintenance-v60.
+- Исключения необязательной диагностики изолированы при остановке, предупреждениях о времени, очистке после публикации, карантине и планировании результата для интерфейса.
+- Успешная атомарная публикация и реальные ошибки валидации сохраняются; при сбое карантина исходные сегменты и кандидат не теряются.
 
-- Fixed: manifest/snapshot включают только активные runtime-исходники, исключают work, резервные копии, окружения и проверочные скрипты.
-- Fixed: проверка длительности/кодека обрезаемого видео выполняется в worker; ошибки FFprobe блокируют экспорт, HEVC-тег зависит от исходного кодека, а не настроек записи.
-- Fixed: до первого media progress таймер не показывает неподтверждённое wall-clock время. После сохранения idle-таймер остаётся на нуле. Фактические media/wall counters не изменены.
-- Fixed: штатный GUI-выход ждёт screenshot/finalize/diagnostic workers и очищает процессы в отдельном worker, затем уничтожает root.
-- Refactor: выделены source_inventory, media_export (frozen VideoMetadata) и diagnostic_rules (три неизменённых AST тела); публичные методы сохранены.
-- Tooling: изолированный check_project.py, отчёт с SHA-256 и статусами, генератор AST-карты, инструкции для ИИ и матрица проверок. Runtime history/work исключены из Git; release inputs сохранены.
-- Stable: команды захвата, CFR, кодирование NVENC, DXcam kill-switch и аудиоконвейер не изменены.
-- Verification: Windows Python 3.13.6: 16 verify-скриптов, compileall, isolation и хеши PASS, включая synthetic H.264/H.265 NVENC. Контролируемый live-захват ddagrab/NVENC H.264 (320x240, 30 FPS, два сегмента, пауза, итог 6.200 с), обрезка до 5.200 с, idle-таймер 00:00:00, manifest 37 файлов, 0 оставшихся дочерних процессов. Физический звук, полный экран, долгий тест, глобальные hotkeys, автозапуск, трей и EXE не подтверждены.
+> **Проверки:** 13 RED → GREEN; 16 целевых тестов, 160 повторов, 238 смежных тестов; полный прогон 56/56 дважды.
+>
+> **Приёмка:** 800 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v93-build-mdcdooac/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01 — Защита области записи и совместимость настроек
+---
 
-Сборка 2026-12-01-audit-safety-v59.
+<a name="v92"></a>
 
-- Fixed: некорректная область прерывает подготовку команды вместо записи всего экрана; нормальная область и полный экран не изменены.
-- Fixed: пустой, повреждённый или неполный файл не затирает более полную исправную резервную копию; пустой основной файл восстанавливается из backup.
-- Fixed: типы и диапазоны известных настроек нормализуются, неизвестные поля сохраняются, координаты проверяются независимо. Сброс включает параметры инструментов скриншота. Отключённая клавиша записи сохраняется; повреждённые составные значения сроков хранения не запускают преждевременное удаление.
-- CI: все verify*.py, включая интеграционный FFmpeg-тест без обязательного GPU, запускаются при проверке проекта.
-- Fixed: при задержке первого FFmpeg progress стартовый якорь системного звука уточняется по согласованным ранним CFR-отсчётам того же сегмента; без достаточных данных исходный якорь сохраняется.
-- Stable: формирование FPS, wall-clock CFR, NVENC, кодеки и DXcam kill-switch не изменены.
+### v92 — Корректный выход после сохранения
 
-### 2026-12-01T18:09:49+03:00 — Надёжность настроек записи и отображение в узком окне
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-finalize-exit-v92`
 
-Сборка 2026-12-01-settings-reliability-v58.
+- Завершение сохранения в интерфейсе защищено от повторной и вложенной доставки и ошибок необязательной диагностики/статуса. Реальные запросы выхода во время уведомления откладываются.
+- Перед выходом повторно проверяются намерение, состояние ожидания и принадлежность сессии. Регистрация `after_idle` одноразовая, повторы ограничены, неудачная регистрация аннулируется, ранняя доставка исключена.
 
-- Fixed: сводка, проверка диска и сохранение используют один путь. Пустое поле выбирает стандартную папку, недоступная папка блокирует старт с объяснением.
-- Fixed: настройки отсчёта, показа клавиш и открытия папки сохраняются сразу после изменения. Ошибка записи настроек заменяет предыдущую отметку «Сохранено».
-- Fixed: конфликтующие горячие клавиши отклоняются до сохранения. Сброс обновляет поле снимка, а список мониторов отражает доступные экраны.
-- Fixed: сводка прокручивается отдельно и оставляет место текущему разделу. Вкладки, профили и поиск подстраиваются под крупный текст, а длинные названия аудиоустройств полностью видны в списке при достаточной ширине экрана.
-- Fixed: поиск понимает «автостоп», а открытие папки настроек работает до создания settings.json.
-- Verification: настройки проверены в изолированном Windows/Tkinter при обычном размере текста и двукратном увеличении. Запись экрана, физические устройства, глобальные клавиши Windows и EXE не проверялись.
+> **Проверки:** 17 RED → GREEN; 20 целевых тестов, 200 повторов, 239 смежных тестов, проверка скрытого Tk пройдена; полный прогон 55/55 дважды.
+>
+> **Приёмка:** 784 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v92-build-fs22i064/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T17:38:16+03:00 — Исправления настроек после проверки
+---
 
-Сборка 2026-12-01-settings-audit-v57.
+<a name="v91"></a>
 
-- Fixed: выбор монитора сразу ставится на автосохранение, даже если пользователь больше ничего не меняет.
-- Fixed: ошибочный ввод в полях автоостановки и логов сохраняет последнее принятое значение. Дробные минуты и размер лога можно вводить с запятой.
-- Fixed: сроки хранения принимаются после завершения ввода. Промежуточные цифры не влияют на очистку. При загрузке старых файлов сохраняются прежние фактические сроки, включая бессрочное хранение.
-- Verification: дефекты воспроизведены на v56. Изолированный запуск Windows/Tkinter на v57 подтвердил шесть вкладок, поиск, пять профилей, смену формата, блокировку, сброс, посимвольный ввод срока, параметры очистки с тестовой заглушкой, быстрый выход и восстановление настроек после запуска. Прошли compileall, verify_project.py и 43 профильных теста. Физические устройства, глобальные клавиши, реальные записи и EXE не проверялись.
+### v91 — Выход во время перехода в паузу
 
-### 2026-12-01T17:18:03+03:00 — Новый дизайн шести вкладок настроек
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-pause-exit-v91`
 
-Сборка 2026-12-01-settings-layout-v56.
+- Отложенный выход во время перехода в паузу имеет одноразовый маркер повтора. Маркер аннулируется до отмены; отработавшие и устаревшие вызовы не повторяют остановку и не запускают новую цепочку.
+- После обновления статуса и планирования переход проверяется снова. Ограниченный повтор, изоляция диагностики и защита от повторного входа сохраняют контракт выхода с сохранением. Ручной выход отзывает старый таймер до обычной остановки/выхода.
 
-- Changed: настройки оформлены по утверждённому макету. Общая сводка записи показывает источник, видео, звук, папку и оценку размера. В узком окне сводка сворачивается в строку.
-- Changed: видео и управление собраны в раскрывающиеся блоки, звук разделён на карточки микрофона и компьютера. Поиск раскрывает нужный блок и переводит фокус к полю.
-- Changed: пять профилей с подсказками сами выбирают частоту кадров, битрейт и кодер. Сохранённые значения применяются до выбора нового профиля или сброса.
-- Verification: Изолированный запуск Windows/Tkinter через main.py при 860×480, 660×470 и 1160×740. Проверены шесть вкладок, поиск с прокруткой и фокусом, пять профилей и параметры подготовки FFmpeg, резервный кодер, автосохранение JSON, отмена сброса и блокировка при записи. Прошли compileall, verify_project.py, verify_ui_responsiveness.py, verify_settings_recovery.py и verify_recorder_redesign.py. Живая запись, устройства и EXE не проверялись.
+> **Проверки:** 14 RED → GREEN; 17 целевых тестов, 170 повторов, 219 смежных тестов, проверка скрытого Tk пройдена; полный прогон 54/54 дважды.
+>
+> **Приёмка:** 764 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v91-build-9uyjmxop/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T16:05:00+03:00 — Переработанные настройки: обзор, пресеты, поиск, валидация, сброс и пауза
+---
 
-Сборка 2026-12-01-settings-redesign-v55.
+<a name="v90"></a>
 
-- Added: новая первая вкладка настроек «Обзор» — чипы-сводка «что получится в файле» (монитор и разрешение, FPS/кодер/формат, звук, примерный размер минуты и свободное место на диске); клик по чипу открывает нужный раздел. Быстрые пресеты качества одним кликом: Экономный (30 FPS / 6 Мбит/с / x264), Стандартный (60 / 16 / NVENC — по умолчанию), Максимальный (120 / 40 / NVENC H.265). Пресет меняет только FPS, битрейт и кодирование; в settings.json пишутся сами поля, имя пресета не хранится.
-- Added: поиск по настройкам — поле «Найти настройку» над вкладками показывает совпадения с указанием раздела, клик открывает вкладку и ставит фокус на найденное поле; Esc очищает.
-- Added: видимая валидация числовых полей: битрейт 1–100, авто-остановка ≥ 0, дни хранения логов 0–3650, максимум файла лога 0.2–20 МБ. Неверное значение — красная рамка и подсказка с фактическим значением; ввод сохраняется через штатные нормализаторы.
-- Added: «Сбросить вкладку» в каждой вкладке и «Опасная зона» на вкладке «Управление»: «Сбросить всё» с подтверждением, пути settings.json и «Логи проблем» с кнопками открытия. Дефолты собраны в единый `build_default_settings()` и совпадают с `app.py`.
-- Added: бейдж «Сохранено ✓» в заголовке настроек после записи settings.json; баннер с объяснением, когда параметры заблокированы во время записи/сохранения (вкладку теперь можно открывать и во время записи — поля неактивны).
-- Added: горячая клавиша «Пауза / продолжить» (по умолчанию ctrl+alt+p) — отдельная настройка `pause_hotkey`, регистрируется вместе с клавишами записи и скриншота, проверка конфликтов, обработка только во время записи.
-- Changed: вкладки настроек — «Обзор», «Файл» (бывшая «Сохранение»; добавлены свободное место, оценка размера и пример имени файла), «Видео» (качество + курсор + вебкамера), «Звук» (добавлены «Проверить звук» и компактное предупреждение), «Управление» (объединяет бывшие «Скриншот» и «Дополнительно» + опасная зона), «Логи».
-- Changed: длинные пояснения о ddagrab/NVENC и WASAPI/loopback свёрнуты в раскрывающиеся «Почему?».
-- Fixed: авто-остановка по таймеру теперь сохраняется автоматически, как остальные настройки (раньше её изменение не запускало сохранение).
-- Fixed: после окончания записи поле клавиши скриншота снова оставалось редактируемым (блокировка настроек ставила «normal» вместо «readonly»).
-- Fixed: сброс вкладки больше не сообщает о ложных изменениях, когда строковое значение совпадает с числовым дефолтом (например, размер курсора «100» против 100).
-- Fixed: первый поиск достраивает ещё не открытые вкладки, поэтому результаты покрывают все настройки программы.
-- Verification: `python verify_project.py` (добавлена секция 3г: целостность пресетов, оценка размера, дефолты и их переменные, регистрация/снятие/обработка клавиши паузы, баннер блокировки, стиль Error.TEntry, readonly-восстановление и полнота поиска), `python -m compileall .`, импорт класса/версии и живой smoke-прогон интерфейса без записи (23 проверки: вкладки, сводка, пресеты, валидация, поиск, баннер, сброс). Реальную запись и регистрацию хоткеев на Windows не запускал — ручной тест описан в отчёте.
+### v90 — Защита завершения приложения
 
-### 2026-12-01T15:31:00+03:00 — Убрана кнопка «К записи» из настроек
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-shutdown-poll-v90`
 
-Сборка 2026-12-01-settings-cleanup-v54.
+- Опрос завершения использует одноразовые маркеры, ограниченный повтор планирования и проверку права на уничтожение окна. Дубли, устаревшие и вложенные вызовы не создают новую цепочку и не уничтожают окно дважды.
+- Фоновый поток только выставляет существующий Event завершения. Явный вызов выхода из интерфейса может восстановить потерянный опрос, но не запускает второй поток. При сбое планирования уже завершённый исполнитель может быть обработан сразу; ошибки Tk диагностируются по возможности.
 
-- Changed: на вкладке «Настройки» убрана кнопка «К записи» — возврат к записи выполняется вкладкой «Запись экрана» в верхнем ряду, дублирующая кнопка больше не нужна. Заголовок «Настройки» остался, разделы настроек не менялись.
-- Verification: живой прогон — вкладка настроек открывается, `settings_notebook` выбран на «Сохранение», кнопки «К записи» на странице нет; `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок.
+> **Проверки:** 10 RED → GREEN; 15 целевых тестов, 150 повторов, 202 смежных теста, проверка скрытого Tk пройдена; полный прогон 53/53 дважды.
+>
+> **Приёмка:** 747 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v90-build-7px1vcrp/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T15:26:00+03:00 — Настройки во вкладке главного окна и в стиле программы
+---
 
-Сборка 2026-12-01-settings-tab-v53.
+<a name="v89"></a>
 
-- Changed: отдельное окно настроек убрано. Настройки открываются третьей вкладкой главного окна рядом с «Запись экрана» и «Последние записи»; туда ведут меню «Файл», кнопка на плавающей панели и кнопка вкладки. Заголовок «Screen Recorder Pro» и отдельная полоса шапки удалены — содержимое начинается с вкладок, вкладка «Настройки» сразу под рукой.
-- Changed: оформление настроек в стиле программы: разделы («Файл», «Качество видео», «Устройства и громкость» и т. д.) показаны белыми карточками со скруглением, как в главном окне, кнопки используют программный стиль, заголовки и подсказки — общие стили приложения.
-- Fixed: проверка «видна ли вкладка Звук» больше не привязана к отдельному окну (`settings_window`), поэтому индикаторы и автообновление устройств работают так же, как раньше.
-- Verification: живой прогон — настройки открываются вкладкой, `settings_window is None`, вкладка «Звук» включает `is_audio_settings_visible()`, возврат на «Запись экрана» выключает; снимки вкладок; `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+### v89 — Надёжная очистка при выходе
 
-### 2026-12-01T15:14:00+03:00 — «Записать область» сразу начинает запись
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-shutdown-cleanup-v89`
 
-Сборка 2026-12-01-area-autostart-v52.
+- Выход из состояния ожидания фиксируется до необязательной диагностики. Отложенный выход при записи защищён от повторного входа и повторно проверяет состояние; неудачная остановка допускает повтор, не принуждая к выходу.
+- Ошибки диагностики и отдельных операций отмены/очистки не блокируют остальные операции; ожидание потоков скриншотов и освобождение зафиксированных изображений независимы.
+- Сбой статуса не переносит фоновую очистку в поток интерфейса; при фактическом отказе запуска потока сохранён прежний синхронный резервный путь.
 
-- Changed: нажатие «Записать область» на плавающей панели теперь выбирает прямоугольник и сразу запускает запись именно этой области — отдельно нажимать «Запись» больше не нужно. Отмена выделения ничего не запускает, главное окно на время выбора и старта не показывается. Выбор области в главном окне по-прежнему только подготавливает запись.
-- Verification: живой прогон с подменённым выделением — после «Записать область» выставляются `_pending_region` и `capture_source="area"`, вызывается старт записи; при отмене старта нет; 3 новых регрессионных теста (25 в `verify_ui_responsiveness.py`), `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Реальную запись области не запускал.
+> **Проверки:** 20 RED → GREEN; 24 целевых теста, 240 повторов, 187 смежных тестов; полный прогон 52/52 дважды.
+>
+> **Приёмка:** 732 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v89-build-re07g5gi/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T15:10:00+03:00 — «Записать область» рядом с кнопкой записи
+---
 
-Сборка 2026-12-01-region-button-v51.
+<a name="v88"></a>
 
-- Changed: кнопка «Область» на плавающей панели переименована в «Записать область» и стоит теперь сразу после кнопки «Запись», перед «Главное окно». Во время записи кнопка скрывается, а после неё возвращается на то же место (раньше она возвращалась в конец ряда).
-- Verification: живая проверка порядка кнопок в ряду до, во время и после записи; снимок панели; `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+### v88 — Устойчивость очереди событий интерфейса
 
-### 2026-12-01T15:01:00+03:00 — Вкладки «Запись экрана» и «Последние записи»
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-gui-poll-lifecycle-v88`
 
-Сборка 2026-12-01-recent-records-v50.
+- Одноразовый маркер опроса принадлежит интерфейсу. Ручной вызов отменяет и аннулирует старый таймер; устаревшие вызовы не запускают новую цепочку, вложенный вход не меняет порядок FIFO.
+- После обычной ошибки `Tk.after` планирование повторяется один раз; старый вызов, зарегистрированный перед исключением, не может забрать новый повтор. При выходе таймер аннулируется до очистки, состояние проверяется между этапами интерфейса.
 
-- Added: главное окно разделено на две вкладки — «Запись экрана» и «Последние записи». После сохранения записи окно само открывает «Последние записи»; вернуться к настройке можно кнопкой вкладки.
-- Added: на вкладке «Последние записи» есть карточка последнего видео и список недавних записей с кнопками «Открыть», «Показать в папке», «Удалить…», «Убрать из списка» и контекстным меню по правой кнопке; двойной клик или Enter открывает запись.
-- Fixed: удалённый с диска файл больше не исчезает из списка — история хранится в `recent_recordings.json` (`RECENT_RECORDINGS_PATH`), такая запись показывается с пометкой «удалён», кнопки открытия и удаления для неё заблокированы, а «Убрать из списка» очищает запись истории.
-- Verification: живой прогон — регистрация записей, удаление файла вне программы (строка осталась с пометкой), «Убрать из списка», удаление через список с подтвреждением; 3 новых регрессионных теста в `verify_ui_responsiveness.py`, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+> **Проверки:** 12 RED → GREEN; 15 целевых тестов, 150 повторов, 116 смежных тестов, проверка скрытого Tk пройдена; полный прогон 51/51 дважды.
+>
+> **Приёмка:** 708 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v88-build-lnbwxy2f/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T14:51:00+03:00 — «Настройки» открываются с плавающей панели
+---
 
-Сборка 2026-12-01-panel-settings-v49.
+<a name="v87"></a>
 
-- Added: в ряд кнопок плавающей панели добавлена кнопка «  Настройки» со значком. Она открывает то же окно настроек, что и главное окно, поэтому не нужно искать его на экране. Во время записи кнопка блокируется вместе с остальными настройками.
-- Verification: живые проверки — панель 779x107, кнопка открывает окно «Настройки записи», состояние normal → disabled во время записи → normal после; проверена и при скрытом главном окне. `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+### v87 — Надёжная доставка горячих клавиш
 
-### 2026-12-01T14:48:00+03:00 — Звук на плавающей панели: выбор устройств и уровни
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-hotkey-delivery-v87`
 
-Сборка 2026-12-01-panel-audio-v48.
+- Дедупликация горячих клавиш фиксируется после успешной постановки в очередь под существующей блокировкой; диагностика выполняется вне неё. Статус записи/паузы не мешает действию, состояние проверяется перед доставкой.
+- Временный захват клавиши получает владение перехватчиком до уведомления. Отказ публикации разрешает повтор в том же поколении, неудачное снятие сохраняет дескриптор; ошибки проверки и уведомления не теряют старую регистрацию.
+- Входные данные читаются до освобождения ресурса и нормализуются после успешного независимого освобождения. Задачи восстановления при запуске проверяют поколение и выполняются один раз; ошибки планирования изолированы.
 
-- Added: сверху плавающей панели появился блок звука — микрофон и звук компьютера с переключателем «Вкл.», списком устройств и полосками уровня. Списки те же, что в главном окне, и обновляются вместе с ним; во время записи переключатели и списки блокируются.
-- Changed: полоски уровня продублированы на панели и остаются живыми ещё несколько секунд после её закрытия, поэтому при следующем наведении значения уже готовы (процессы не перезапускаются на каждое наведение).
-- Verification: живые замеры — панель 656x107, уровень микрофона 11–55% и звука компьютера 76–90%, выбор устройства из списка меняет `mic_device_var`, выключение переключателем даёт «Не записывать» и метку «выкл.», на время записи элементы заблокированы; снимки панели, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 13 профильных проверок (новый тест на обновление списков устройств на панели). Живую запись не запускал.
-- Docs: раздел «Индикаторы уровня» в `Docs/04_AUDIO_PIPELINE.md` дополнен описанием панели.
+> **Проверки:** 22 RED → GREEN; 26 целевых тестов, 260 повторов, 101 смежный тест; полный прогон 50/50 дважды. Первый кандидат отклонён регрессией v65, неизменённый тест v65 прошёл в исправленном кандидате.
+>
+> **Приёмка:** 693 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v87-build-jrojwe8_/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T14:37:00+03:00 — Индикаторы звука работают постоянно
+---
 
-Сборка 2026-12-01-live-level-meters-v47.
+<a name="v86"></a>
 
-- Fixed: индикаторы микрофона и системного звука показывали 0%, пока не нажать «Проверить звук», поэтому при реальном звуке полоски стояли пустыми. Теперь уровни работают автоматически, пока окно видно: в главном окне и на вкладке «Звук» в настройках.
-- Changed: индикаторы выключаются на время записи, снимка экрана, при сворачивании и в трее и включаются снова, когда окно вернули; кнопка «Проверить звук» теперь перепроверяет список устройств и перезапускает индикаторы вместо включения/выключения проверки.
-- Verification: живые замеры с реальным звуком — без нажатия кнопки уровень доходил до 58–81%, в настройках до 56–81%, при скрытом окне процессы гасли и уровни сбрасывались в 0%, после возврата окна снова 72%; 6 новых регрессионных тестов в `verify_ui_responsiveness.py`, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Микрофон на этой машине молчит (0%) — проверить с рабочим микрофоном отдельно.
-- Docs: раздел «Индикаторы уровня» в `Docs/04_AUDIO_PIPELINE.md`.
+### v86 — Управление жизненным циклом скриншотов
 
-### 2026-12-01T12:46:00+03:00 — «Готово к записи» убрано с плавающей панели
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-screenshot-lifecycle-v86`
 
-Сборка 2026-12-01-panel-status-v46.
+- Фазы запроса и маркер скриншота защищают от устаревших вызовов, повторных результатов и вложенного завершения. Владение передаётся один раз; при выходе недоставленное изображение отменяется.
+- Результат снимка/копирования сохраняется при ошибках диагностики или интерфейса; отдельный ожидающий результат служит резервом при сбое очереди. Завершающий вызов выбора области сохраняет первичную ошибку.
 
-- Changed: на плавающей панели подпись «● Готово к записи» больше не показывается — в покое панель начинается сразу с таймера. Состояния «● Запись», «⏸ Пауза» и «Сохраняю видео» по-прежнему появляются слева от таймера, как только запись началась, и исчезают после её завершения.
-- Verification: проверка на живом окне (label в покое скрыт, при «● Запись» появляется и после сброса снова скрывается), снимки панели в покое и во время записи, `verify_project.py`, `python -m compileall .`, импорт класса/версии и профильные UI-проверки. Живая запись и EXE отдельно не проверялись.
+> **Проверки:** 31 RED → GREEN; 33 целевых теста, 330 повторов; полный прогон 49/49 дважды. Синтетические изображения PIL, имитация нативного захвата и буфера обмена.
+>
+> **Приёмка:** 667 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v86-build-jb0c0ypy/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T12:41:00+03:00 — Значки на одной линии с подписями
+---
 
-Сборка 2026-12-01-icon-alignment-v45.
+<a name="v85"></a>
 
-- Fixed: текст в кнопках стоял ниже значков. ttk центрирует картинку по строке текста, а видимый центр букв без выносных элементов выше центра строки. Теперь значки рисуются чуть компактнее (14 px в поле 16 px) и опущены на 1 px: у кнопки «Стоп» центры значка и подписи совпадают (0 px вместо 1,5 px).
-- Changed: кнопка «Пауза» получила значок картинкой вместо символа «⏸» из шрифта — этот символ тоже вставал выше строки. В состоянии паузы значок меняется на «▶» вместе с подписью «Продолжить»; подписи и размеры прежние, ширина кнопки стала как у «Стоп» (119 px вместо 99 px).
-- Verification: замеры центров значков и подписей по пикселям до/после, снимки кнопок в состояниях «покой / запись / пауза», `verify_project.py`, `python -m compileall .`, импорт класса/версии и профильные UI-проверки. Живая запись и EXE отдельно не проверялись.
+### v85 — Защита таймера и обратного отсчёта
 
-### 2026-12-01T12:35:00+03:00 — Иконка «Стоп» видна у выключенной кнопки
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-timer-lifecycle-v85`
 
-Сборка 2026-12-01-stop-icon-v44.
+- Таймер автоостановки использует запланированное право один раз, отклоняет старое поколение и выход, повторно проверяет состояние после синхронных обработчиков Tk. Отложенный переход остаётся одноразовым; ошибки планирования и отмены диагностируются по возможности, устаревший дескриптор отменяется.
+- Обратный отсчёт проверяет отмену до создания окна, после компоновки и при каждом обновлении; очистка выполняется в `finally`, при невозможности уничтожения окно по возможности скрывается. Длительность, стиль и необязательный характер отсчёта не изменены.
 
-- Fixed: у выключенной кнопки «Стоп» белый контур квадрата почти не читался на светлом фоне. Теперь у иконки две картинки: белая для красной активной кнопки и тёмная (`MUTED`, как цвет текста выключенной кнопки) для состояния `disabled`. Размеры и остальное оформление не менялись.
-- Verification: снимки кнопок в выключенном и включённом состоянии (иконка читается в обоих), `verify_project.py`, `python -m compileall .`, импорт класса/версии и профильные UI-проверки. Живая запись и EXE отдельно не проверялись.
+> **Проверки:** 14 исходных и 4 дополнительных RED → GREEN; 36 целевых тестов, 360 повторов, смежные проверки 112/112; полный прогон 48/48 дважды. Четыре изолированных сценария настоящего скрытого Tk; захват и оборудование не менялись.
+>
+> **Приёмка:** 634 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v85-build-lk71718w/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T12:32:00+03:00 — Окно рисуется быстро, кнопки прежнего размера
+---
 
-Сборка 2026-12-01-compact-theme-v43.
+<a name="v84"></a>
 
-- Fixed: первый показ главного окна занимал 4–5 секунд, и всё это время приложение не реагировало на нажатия. Причина — плитка рамок в теме интерфейса: при рамке 10 px её ровная середина была всего 2 px, и Tk заполнял каждую карточку и кнопку сотнями мелких копий.
-- Changed: плитка кнопок, меток и переключателей стала 64x22 px вместо 22x22 (`THEME_TILE_WIDTH`/`THEME_TILE_HEIGHT`). Высота 22 px сохраняет прежние размеры элементов, ширина 64 px ускоряет заливку, потому что кнопки и так шире. Карточки используют плитку 64x64 (`THEME_CARD_TILE`): их размер задают контент и сетка. Скругления, цвета и отступы не менялись.
-- Fixed: первый показ окна — 4,2–5,7 с → 0,39–0,40 с; изменение размера окна — 4–16 с → 0,45–0,56 с; замирание цикла событий сразу после запуска — 2,5–4,7 с → ~0,2 с. Размеры элементов прежние: кнопки 31 px высотой, карточки 426x242 и 378x242, окно 860x480. Отличие снимка окна от прежнего варианта — 28 пикселей из 412 800 в нижней кромке окна.
-- Verification: замеры на живом приложении до/после, посимвольное сравнение снимков, размеры всех кнопок главного окна и настроек до/после, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Новая проверка в `verify_ui_responsiveness.py` держит высоту плитки 22 px и широкий центр карточной плитки. Живая запись, звук, EXE и масштаб DPI 150% отдельно не проверялись.
+### v84 — Точная проверка возможностей FFmpeg
 
-### 2026-12-01T12:04:00+03:00 — Убраны лишние подписи в главном окне
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-capability-cache-v84`
 
-Сборка 2026-12-01-clean-header-v41.
+- Проверка точнее распознаёт списки кодеров, фильтров, входных устройств и типизированных AVOption. Выходные устройства, чужая справка кодера, ненулевой код и нераспознанный вывод отклоняются. Неизвестный результат не кэшируется как отрицательный, подтверждённый отрицательный — кэшируется.
+- Общая проверка не блокирует интерфейс, учитывает завершение приложения до запуска и публикации. Ошибки диагностики не влияют на результат.
+- Предпочтения резервного кодера, политика захвата и звука, кэш предварительной версии и команды записи не изменены.
 
-- Changed: из шапки главного окна убран бейдж «● Готово к записи». Он постоянно висел рядом с заголовком «Запись экрана» и в состоянии покоя ничего не сообщал. Состояние записи осталось видно по таймеру и подписи хода записи в главном окне и по индикатору на плавающей панели; тексты индикатора («● Запись», «⏸ Пауза», «Сохраняю видео») не изменились.
-- Changed: из строки папки сохранения убрана надпись «MP4 · FPS автоматически» — там остался только путь к папке. Формат и режим FPS по-прежнему выбираются и отображаются в настройках и продолжают участвовать в команде FFmpeg.
-- Verification: `verify_project.py`, `python -m compileall .` и импорт класса/версии прошли (`APP_BUILD` 2026-12-01-clean-header-v41). Живой запуск `python main.py` подтвердил: в шапке нет бейджа, в нижней строке нет формата и FPS. Запись, звук и EXE в этой правке не затрагивались и не проверялись.
+> **Проверки:** 12 исходных и 7 дополнительных RED → GREEN; 33 целевых теста, 330 повторов, смежные проверки 141/141; полный прогон 47/47 дважды. Только реальная проверка возможностей FFmpeg, оборудование не проверено.
+>
+> **Приёмка:** 598 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v84-build-sb_pmw7j/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T11:44:28+03:00 — Компактная панель рисования и явный карандаш
+---
 
-Сборка 2026-12-01-drawing-tools-v40.
+<a name="v83"></a>
 
-- Changed: «Инструменты» собраны в две строки: отдельная кнопка «Карандаш» с состоянием, палитра с выделением выбранного цвета, толщина с числом в px. Переключатели камеры и нескрытия панели выровнены с подписями и отделены масштабируемым отступом 8 px.
-- Changed: выбор цвета сам по себе не включает перехват мыши. Выключение карандаша и Esc скрывают рисунки до следующего включения; «Очистить рисунки» стирает линии, сохраняя режим карандаша. При остановке записи рисунки сбрасываются.
-- Fixed: единственная кнопка «Главное окно» остаётся доступной во время записи и переходов. Переключатель камеры отражает фактическое состояние окна предпросмотра.
-- Fixed: отказ прозрачности слоя освобождает ссылку на уничтоженное окно, показывает ошибку и позволяет повторить включение карандаша.
-- Verification: 26 регрессионных unittest, verify_project, compileall и импорт класса/версии прошли в отдельной копии с проверкой путей состояния. Проверены отрисовка и границы контролов при масштабе шрифтов Tk 100% и 150%; независимая проверка подтвердила восстановление после отказа и время жизни изображений переключателей. Живая запись, глобальный Esc, камера, смена системного DPI и EXE отдельно не проверены.
+### v83 — Безопасная очистка дочерних процессов
 
-### 2026-12-01T11:14:09+03:00 — Отзывчивые ползунки и фоновые проверки запуска
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-process-cleanup-v83`
 
-Сборка 2026-12-01-responsive-controls-v39.
+- В `_run_owned_process` первичный результат или исключение не подменяются вторичными ошибками остановки, опроса, снятия регистрации и закрытия каналов. После подтверждённого выхода каждый канал закрывается независимо.
+- В `register_child_process`, `force_shutdown_child_processes` и `terminate_process_tree` диагностика не мешает поздней регистрации и очистке остальных дочерних процессов. Живые процессы и процессы с неизвестным состоянием остаются в реестре.
+- Перед резервным `taskkill` по PID повторно проверяется состояние: команда пропускается, если процесс уже вышел или состояние неизвестно. Это не абсолютная атомарная гарантия идентичности PID; прежние границы таймаутов и реестра сохранены.
 
-- Fixed: ползунки настроек обрабатывают нажатие, перетаскивание и отпускание как один жест. Крайние значения совпадают с реальной дорожкой Tk, отключённые элементы не изменяются; управление стрелками сохранено.
-- Fixed: поиск незавершённых записей и очистка логов выполняются в фоне, без файлового обхода в обработчике Tk. Повторные запросы не создают вторую задачу, поздние результаты не показывают диалоги после закрытия или во время записи. Очистка повторно защищает активную папку и прекращается при начале записи/выходе.
-- Fixed: ожидание фоновой готовности FFmpeg перед записью переведено на `after()`. Во время ожидания работают остановка и выход; повторный старт блокируется. Диагностика сохраняет исходный момент клика.
-- Changed: повторные снимки состояния используют кэш сведений об ОС, процессоре и PATH; текущий путь FFmpeg обновляется отдельно.
-- Verification: регрессии ползунков на настоящих Tk-виджетах, фоновые операции с искусственными задержками, отмена/выход и сохранность активных логов; независимая проверка очереди через настоящий `mainloop`. Исправлен устаревший trigger теста остановки записи. Выполнены регрессии сохранения с искусственными FFmpeg-входами. Полное время запуска, реальные устройства/захват и EXE отдельно не проверены.
+> **Проверки:** 9 исходных и 3 дополнительных RED → GREEN; 25 целевых тестов, 250 повторов, смежные проверки 131/131; полный прогон 46/46 дважды. Реальные ограниченные синтетические дочерние процессы и внедрение отказов; оборудование не проверено.
+>
+> **Приёмка:** 565 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v83-build-qi_2tu8p/FINAL_ACCEPTANCE.json`.
 
-### 2026-12-01T10:34:00+03:00 — Плавный старт записи, кнопки, ползунки и светлые настройки
+---
 
-Сборка 2026-12-01-ui-freeze-fixes-v38.
+<a name="v82"></a>
 
-- Fixed: из обработчика «Начать запись» убраны реентрантные `root.update()`-циклы
+### v82 — Контроль запуска и завершения процессов
+
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-managed-popen-v82`
+
+- В `start_managed_process` ошибки диагностики и форматирования изолированы от запуска и передачи дескриптора. Исходные исключения запуска сохраняются; попытки журналирования независимы, контракт метаданных, `kwargs` и `expected_returncodes` сохранён.
+- `unregister_child_process` удаляет процесс и метаданные только после подтверждённого выхода. При живом или неизвестном состоянии владение сохраняется; ошибки реестра и журнала не подменяют основной результат. Событие завершения после удаления доставляется по возможности.
+- `_spawn_owned_process`, блокировка реестра, запрет запуска при выходе, команды и физический захват/звук/MRO не изменены.
+
+> **Проверки:** 8 исходных и 3 дополнительных RED → GREEN; 29 целевых тестов, 290 повторов, смежные проверки 136/136; полный прогон 45/45 дважды. Реальные ограниченные синтетические дочерние процессы и внедрение отказов; оборудование не проверено.
+>
+> **Приёмка:** 540 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v82-build-2mnmgqqe/FINAL_ACCEPTANCE.json`.
+
+---
+
+<a name="v81"></a>
+
+### v81 — Устойчивость предварительной проверки записи
+
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-preflight-resilience-v81`
+
+- Независимые проверки версии FFmpeg, H.264/HEVC, параметров кодера, прогрева ddagrab и WASAPI; оба кодера проверяются до параметров, при завершении приложения действуют запреты дальнейшей работы.
+- Отказ создания или запуска потока и журнала оставляет предварительную проверку доступной для повтора; поздний результат `-version` после обнаруженного выхода не перезаписывает кэш.
+- `run_managed_process` сохраняет первичный результат/исключение независимо от диагностических событий до и после `_run_owned_process`; реестр, аргументы и команды не изменены.
+- При отказе одного тома проверяется другой. Подтверждённая нехватка места требует решения пользователя; недоступная папка блокирует старт независимо от журнала. Неизвестный объём без подтверждённой нехватки не блокирует старт, но диагностируется.
+
+> **Проверки:** 9 исходных и 11 дополнительных RED → GREEN; 46 тестов, 10 × 46 повторов, смежные проверки 121/121; полный прогон 44/44 дважды. DXcam выключен; физический захват, звук и MRO не изменены.
+>
+> **Приёмка:** 511 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v81-build-f06pf7ry/FINAL_ACCEPTANCE.json`.
+
+---
+
+<a name="v80"></a>
+
+### v80 — Безопасное удаление журналов
+
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-problem-log-deletion-v80`
+
+- Активные папка записи, пути журналов, родительские объекты и указатель при активной диагностике защищены от удаления. При работающей фоновой диагностике после записи очистка откладывается.
+- До удаления проверяются `lstat` корня и предков, точки повторной обработки, принадлежность дереву, идентичность, размер и время изменения. При несовпадении объект сохраняется. Абсолютной защиты от гонок TOCTOU нет.
+- Классификация журналов 04, старых и новых отчётов и JSONL выполняется до конца файла; учитываются WARN/ERROR/CRITICAL/FATAL. При неизвестной категории объект сохраняется, если от категории зависит срок хранения.
+- Ссылки на успешную сессию освобождаются только после подтверждения отсутствия папки. Частичный отказ сохраняет владельца; ошибки обновления и диагностики не меняют факт удаления.
+
+> **Проверки:** 7 RED → GREEN; 32 теста, 320/320 повторов, смежные проверки 89/89; полный прогон 43/43 дважды. Захват, звук, MRO и схема не изменены.
+>
+> **Приёмка:** 465 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v80-build-65pf8qe9/FINAL_ACCEPTANCE.json`.
+
+---
+
+<a name="v79"></a>
+
+### v79 — Устойчивость фонового обслуживания журналов
+
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-problem-log-lifecycle-v79`
+
+- Подсчёт размера журналов использует маркер операции; при ошибке Tk или потока снимается состояние ожидания, устаревшие результаты игнорируются, ошибка исполнителя передаётся как `total=None`.
+- Очистка защищена от отказов создания/запуска потока, ошибок диагностики и обновления; повторные запросы и завершение приложения учитываются. Алгоритм удаления, запись и звук не изменены.
+
+> **Проверки:** 6 RED → GREEN; 28 тестов, 280/280 повторов, 500 циклов на прогон; полный прогон 42/42 дважды.
+>
+> **Приёмка:** 433 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Отчёт: `work/v79-build-4r7k6j2u/FINAL_ACCEPTANCE.json`.
+
+---
+
+<a name="v78"></a>
+
+### v78 — Управление панелью рисования и записью
+
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-toolbar-lifecycle-v78`
+
+- Отложенные команды начала, паузы и остановки привязаны к владельцу, `recording_session_id` и состоянию сессии; допускается один ожидающий запрос, дубли и устаревшие вызовы игнорируются. Остановка может вытеснить паузу.
+- Остановка сразу отключает карандаш, прерывает штрих, отменяет показ слоя и скрывает оба окна до `after(0)`. Ошибки планировщика и диагностики не возвращают перехват; повтор команды разрешён, неосвобождённый нативный ресурс остаётся у владельца.
+- Поколение автоскрытия аннулируется до отмены при наведении, перетаскивании, закреплении, скрытии и уничтожении; старый вызов не сбрасывает новую задачу.
+- Очистка заканчивает штрих даже при отказе Canvas или диагностики; ошибка сообщается, режим карандаша сохраняется.
+
+> **Проверки:** 6 RED → GREEN; 29 тестов, 290/290 повторов, 500 циклов старых/текущих команд и скрытия на прогон; изолированный настоящий Tk, запись имитировалась. Захват, звук и MRO не изменены. Полный прогон 41/41 дважды.
+
+---
+
+<a name="v77"></a>
+
+### v77 — Точная геометрия рисования на мониторах
+
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-annotation-geometry-v77`
+
+- Слой рисования и перехватчик мыши используют единый прямоугольник виртуального рабочего стола, в том числе отрицательные координаты; Canvas получает локальные координаты.
+- Перехватчик остаётся скрытым до отображения Canvas с правильной геометрией; предусмотрены ограниченный повтор, проверки поколения/маркера и отмена при скрытии, уничтожении или смене геометрии. При таймауте или отказе прозрачности перехват не включается.
+- При отказе прозрачности, скрытия или уничтожения неосвобождённое окно остаётся у владельца; повторное включение не создаёт дубликат до очистки.
+- Пересечение отрезка с границей панели инструментов разрывает линию, включая касание; изменение начала координат пересчитывает рисунок при повторной активации.
+
+> **Проверки:** 6 RED → GREEN; 23 теста, 230/230 повторов, 500 синтетических циклов рисования; реальная изолированная проверка Tk. Физические мониторы, DPI и перехватчики не проверены. Полный прогон 40/40; 376 модульных тестов; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали.
+
+---
+
+<a name="v76"></a>
+
+### v76 — Безопасное управление слоем рисования
+
+**Дата:** 02.12.2026 · **Сборка:** `2026-12-02-annotation-ownership-v76`
+
+- Владелец AnnotationOverlay регистрируется до создания окон Tk; частичный сбой запуска ведёт к очистке. При выходе новый слой не создаётся, неудачное уничтожение сохраняет владельца для повтора.
+- Escape передаёт `AnnotationEscapeEvent` с идентичностью и поколением карандаша; старые, неактивные и уничтоженные события игнорируются при постановке в очередь и доставке. Прежний строковый маршрут сохранён.
+- Уничтожение аннулирует поколение, независимо пытается скрыть и уничтожить каждое окно, сохраняет неосвобождённые дескрипторы; перехват Escape освобождается только при успехе.
+- Дескрипторы наблюдения за переменными Tk сохраняются при отказе удаления; повторная очистка удаляет только собственные ссылки `extra_audio_combos`.
+
+> **Проверки:** 16 тестов, 15 RED на v75; полный прогон 39/39, 353 модульных теста; 10 × 16 повторов, 100 циклов/2000 событий очереди; интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Настоящий Tk без перехватчиков. Стабильный захват и звук не изменены.
+
+---
+
+<a name="architecture"></a>
+
+## 🧰 1 декабря 2026 — архитектура и защита данных
+
+<a name="v75"></a>
+
+### v75 — Исправления камеры и инструментов рисования
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-ui-edges-v75`
+
+- В предпросмотре камеры FFmpeg результат преобразования кадра публикуется атомарно относительно таймаута; поздние кадры и статусы игнорируются. Владение stdout сохраняется до подтверждения закрытия даже после выхода процесса; ошибки закрытия диагностируются владельцем, включая позднее завершение читателя и отказ запуска потока.
+- Проверка попадания в панель рисования использует кэш под блокировкой и полуоткрытые границы; пустые прямоугольники исключены. Линия прерывается внутри элемента управления и не образует перемычку при выходе.
+- При уничтожении отменяется задача компоновки, сбрасывается прямоугольник и блокируются старые вызовы компоновки, скрытия, опроса и переключения камеры, в том числе при повторном входе.
+- После записи очистка, скрытие, показ и обновление независимы от отказов друг друга и журнала; оба окна пытаются скрыться даже при сбое первого.
+
+> **Проверки:** 16 целевых тестов (14 RED на v74), 27 смежных тестов камеры; полный прогон 38/38, 337 модульных тестов; 10 × 16 повторов; интерфейс камеры из исходников 7/7, интерфейс EXE 10/10; 60 встроенных исходников и FFmpeg/FFprobe совпали. Захват и звук не изменены.
+
+---
+
+<a name="v74"></a>
+
+### v74 — Устойчивый предпросмотр веб-камеры
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-webcam-ownership-v74`
+
+- Снимок выбора Tk, ограниченные очереди кадров и статусов, опрос только в интерфейсе; отмена не блокирует интерфейс нативным освобождением и ожиданием потока.
+- Повторное открытие запрещено при живом исполнителе или неосвобождённом ресурсе; старые вызовы настроек не переключают новое окно.
+- Ограничены последовательные неудачные чтения OpenCV; ошибки преобразования не публикуют неверные кадры. Предпросмотр FFmpeg использует отдельный читатель, таймаут и очистку; короткий кадр и конец потока не объявляются успехом.
+
+> **Проверки:** 27 целевых проверок, первоначальные 10 RED → GREEN; полный прогон 37/37, 321 модульный тест, интерфейс EXE 10/10 и изолированный Tk камеры 7/7; 60 встроенных исходников и FFmpeg/FFprobe совпали. Реальный синтетический дочерний Python для заблокированного stdout. Физическая камера, подключение на ходу и драйвер не проверены. Стабильный захват и звук не изменены.
+
+---
+
+<a name="v73"></a>
+
+### v73 — Надёжность фоновой диагностики
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-diagnostic-jobs-v73`
+
+- Отдельный читатель rawvideo с очередью из четырёх кадров поддерживает отмену и таймаут чтения/ожидания FFmpeg; при отказе остановки процесс остаётся в реестре, исполнитель не блокируется на закрытии.
+- Фоновый анализ после сохранения выдаёт конечный статус при отмене, сбое запуска и анализа; запрос отмены не освобождает состояние занятости, старый исполнитель не освобождает новую задачу. Отдельное декодирование записывает команду и stderr в собственный отчёт, а не текущий журнал 02.
+- Отчёты после записи публикуются атомарно без восстановления удалённых папок; попытки записи независимы, ошибки отражаются в основном отчёте и зафиксированных событиях, не объявляются успехом.
+
+> **Проверки:** 22 новых теста, 9 подтверждённых RED, 12 повторных таймаутов реальных синтетических дочерних процессов. Захват и звук не изменены.
+
+---
+
+<a name="v72"></a>
+
+### v72 — Целостность диагностических отчётов
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-diagnostic-integrity-v72`
+
+- Фоновый визуальный анализ использует только переданные пути, FPS и время собственной сессии, не пишет в отчёты новой записи.
+- Пустой и усечённый rawvideo больше не признаются успешными; исходный ненулевой код FFmpeg сохраняется при ошибке журнала, которая фиксируется в результате.
+- Отсутствующие PTS/DTS, счётчики повторов/пропусков и сведения о ходе записи не считаются доказательством успеха. Предварительная отмена не запускает декодер.
+
+> **Проверки:** 12 целевых синтетических тестов, 8 RED; 25 смен путей сессии. Стабильный захват и звук не изменены.
+
+---
+
+<a name="v71"></a>
+
+### v71 — Безопасное управление горячими клавишами
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-hotkey-ownership-v71`
+
+- В `hotkey_lifecycle.py` собственные дескрипторы клавиатуры освобождаются независимо; ошибка журнала не теряет дескриптор и не блокирует освобождение остальных.
+- Обратный вызов запрещён при снятии регистрации; после выхода новые регистрации и временные перехватчики не запускаются. Старые события и результаты выбора клавиши проверяются по отдельному поколению.
+- Нативный RegisterHotKey учитывает отмену до регистрации, безопасную диагностику цикла сообщений и таймаут; поздний результат не объявляет успех. Живой незавершённый нативный поток блокирует резервный путь.
+
+> **Проверки:** 16 целевых тестов (10 RED), имитация WinAPI без регистрации реальных перехватчиков. Стабильный захват и звук не изменены.
+
+---
+
+<a name="v70"></a>
+
+### v70 — Обновление истории и устройств
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-refresh-safety-v70`
+
+- Обновление истории переведено на `background_jobs`: отдельная очередь на задачу, отмена при выходе, освобождение до передачи результата для объединённого перезапуска. Ошибки планирования и подсказок не блокируют следующие обновления.
+- Обновление устройств сохраняет ожидающий запрос и уведомление при отказе запуска потока, повторяет не чаще раза в секунду через существующий обработчик интерфейса. Звук и камера обрабатываются независимо в фоне и в интерфейсе; ошибки журнала не отменяют завершение.
+
+> **Проверки:** 13 регрессионных тестов, 8 исходных RED. Алгоритмы захвата и записи звука не изменены.
+
+---
+
+<a name="v69"></a>
+
+### v69 — Управление фоновыми задачами
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-background-jobs-v69`
+
+- Экспорт и FFprobe используют общий жизненный цикл задач интерфейса: первичное планирование до запуска потока, отдельный маркер отмены, повтор только после завершения отменённого исполнителя, игнорирование устаревших вызовов. При выходе доставка отменяется, процессы остаются в реестре.
+- Снимок команды экспорта создаётся до запуска фоновой задачи; отмена проверяется перед запуском, после регистрации процесса, перед валидацией и каждой попыткой публикации без перезаписи.
+- Расширена изолированная проверка настоящего интерфейса: ленивые вкладки, поиск/переход, отсутствие результатов, блокировка, поля только для чтения, отложенная проверка чисел и сохранённых настроек.
+
+> **Проверки:** 11 тестов `verify_jobs_v69.py`, включая 7 RED → GREEN и гонки отмены/публикации. Захват, синхронизация и кодеки не изменены.
+
+---
+
+<a name="v68"></a>
+
+### v68 — Контракты доставки событий и нагрузочные тесты
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-dispatch-contracts-v68`
+
+- Выделен независимый диспетчер интерфейса с ограничениями, прежний фасад сохранён. Очередь доставляет действия до необязательного журналирования; сбои обработчиков и обновлений не мешают следующим событиям, при выходе старые действия не принимаются.
+- События физических обработчиков получают поколение регистрации; устаревшие события отбрасываются в очереди и интерфейсе. Дедупликация скриншотов привязана к поколению.
+- Добавлены нагрузочные проверки очереди, дочерних процессов, реальных экспортов FFmpeg, отказа fsync и аварийного выхода дочернего Python — без реального захвата.
+- Архитектурный контракт JSON/AST и отрицательные тесты защищают захват, MRO, выключатель DXcam, чистые сервисы и маршруты доставки.
+- Добавлен необязательный `--gui-smoke` в отдельной копии исходников; покрытие учитывает одинаковые относительные пути, навигатор индексирует явные маршруты. Зафиксирован набор зависимостей Windows x64/Python 3.13; Python 3.12 оставлен отдельной матрицей CI.
+
+---
+
+<a name="v67"></a>
+
+### v67 — Обработка ошибок записи, истории и экспорта
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-fault-paths-v67`
+
+- Ошибка журнала не блокирует регистрацию WAV или очистку невалидного WAV при завершении системного звука; якорь восстановления сохраняется независимо.
+- История повторяет неудачную первичную загрузку и запрещает сохранение после неудачного чтения; невалидный скрытый элемент не заменяет исправную резервную копию.
+- Ошибка анализа обрезки передаётся интерфейсу даже при отказе журнала.
+- Добавлены `verify_fault_paths_v67.py` и необязательный `--coverage` с покрытием строк и ветвей; CI собирает покрытие.
+
+---
+
+<a name="v66"></a>
+
+### v66 — Защита пользовательских данных
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-data-safety-v66`
+
+- История сохраняет последнюю валидную резервную копию JSON и повреждённый оригинал при восстановлении; неразборчивый JSON нельзя перезаписать без резервной копии. При отказе записи возвращается предыдущее состояние, интерфейс предупреждает.
+- Адаптер корзины Windows `recording_files.py` проверяет абсолютный путь, расширение, точки повторной обработки и идентичность файла; при отказе нет резервного удаления через unlink.
+- При отказе запуска потока экспорта состояние занятости снимается; неподтверждённое завершение FFmpeg/FFprobe сохраняет владение процессом.
+- Добавлены тесты с внедрением отказов `verify_data_safety_v66.py` и объединённый запрос `task` в `inspect_project.py`. Алгоритмы захвата, синхронизации и кодирования не изменены.
+
+---
+
+<a name="v65"></a>
+
+### v65 — Безопасное освобождение ресурсов
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-resource-safety-v65`
+
+- Постоянные и временные клавиатурные перехватчики сохраняют дескриптор при отказе освобождения; новые не регистрируются до снятия старых, очистка при выходе продолжается при исключениях.
+- Ненулевой код проверки версии FFmpeg больше не считается успехом; единый запуск предварительной проверки, отказ потока журналируется и допускает повтор.
+- Индикаторы звука защищают поколение и реестр под блокировкой; сбой одного источника не прерывает другой, отказ доставки очистки сохраняет процесс для повтора.
+- В `scripts/check_live_recording.py` добавлен непрерывный синтетический сценарий `--continuous`. Алгоритмы захвата, записи аудио и финализации не изменены. Восемь регрессий `verify_maintenance_v65.py`; обновлены контракты и матрица доказательств.
+
+---
+
+<a name="v64"></a>
+
+### v64 — Аудит Windows и проверка рабочего стола
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-desktop-audit-v64`
+
+- Исправлены четыре подтверждённых дефекта обработки ошибок: миграция настроек, доставка горячих клавиш при сбое журнала, изоляция ошибок выхода, поздняя регистрация дочернего процесса.
+- Четыре обработчика выделения области вынесены с неизменными AST-телами; добавлен `SelectorState` TypedDict и независимые изменяемые коллекции.
+- Изолированная проверка рабочего стола использует настоящий клавиатурный перехватчик и трей, отдельные маркер и мьютекс, проверку активного окна перед тестовыми клавишами. Запись экрана/звука и автозапуск не выполняются, действия записи и снимка заменены тестовыми.
+- Необязательный `scripts/check_live_recording.py` проверяет синтетический полноэкранный сценарий без звука (20–3600 секунд); запуск требует согласованного временного окна.
+- Проверены критические обработчики скрытых исключений, добавлены отрицательные тесты, обновлены карта и паспорта. Остальные обработчики и аппаратные сценарии не объявлены автоматически безопасными.
+
+---
+
+<a name="v63"></a>
+
+### v63 — Сервисы, точный экспорт и отзывчивость
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-services-v63`
+
+- История сканирует папку и метаданные файлов в одном фоновом потоке, объединяет запросы, игнорирует старые поколения и предупреждает о неполном сканировании.
+- Экспорт поддерживает отдельную точную обрезку H.264/AAC MP4; прежняя быстрая обрезка сохранена.
+- Единый атомарный реестр процессов Popen, таймауты и закрытие, запрет запуска после начала выхода и сохранение владения при отказе остановки.
+- Выделены чистые `frame_analysis` и `region_geometry`, отрисовка `capture_palette` перенесена с неизменным AST; stderr направляется во временный файл, ресурсы явно освобождаются, ошибки отчёта журналируются.
+- Добавлен неизменяемый `RecordingSettingsSnapshot` без изменения JSON и источников флагов записи.
+- Инвентаризация скрытых исключений, `verify_services_v63.py`, необязательная проверка интерфейса в изолированной копии EXE, сборка без UPX. Исправлена очистка старого теста Tkinter (GC в потоке владельца).
+- Команды захвата, CFR, аудиоконвейер и алгоритм финализации не менялись. Результаты — [матрица тестирования](Docs/TEST_MATRIX.md).
+
+---
+
+<a name="v62"></a>
+
+### v62 — Аудит, контракты и навигация
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-audit-maintenance-v62`
+
+- Независимая валидация строк истории; скрытые файлы не возвращаются после обновления или перезапуска. Формат массива JSON и совместимость со старой версией сохранены.
+- Повреждённый усечённый MKV отклоняется: FFprobe сканирует пакеты, проверяются stderr и положительная конечная длительность, первый кадр строго декодируется. Полное декодирование всех кадров не выполняется.
+- 15 реализаций анализа, отчётов, правил горячих клавиш и геометрии вынесены с идентичными AST-телами; фасады сохранены.
+- Добавлены AppSettings TypedDict и правила, `can_start`, ProcessRegistry на существующих контейнерах.
+- `inspect_project.py`, явные динамические ссылки/делегирование, паспорта, известные проблемы, CI Python 3.12/3.13 и полный контроль EXE; новые отрицательные и нагрузочные тесты.
+- Стабильные команды захвата, CFR, кодеки и выключатель DXcam не менялись. Результаты v62 — [матрица тестирования](Docs/TEST_MATRIX.md).
+
+---
+
+<a name="v61"></a>
+
+### v61 — Модульный интерфейс и контракты состояния
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-modular-contracts-v61`
+
+- UiMixin делегирует историю и настройки двум новым классам-примесям, InstantBufferMixin — выбор области и оверлеи. 91 перенесённый метод AST-идентичен; прежние фасады и API сохранены.
+- Неизменяемый RecordingState, RecordingFlags Protocol и RecordingPhase; три проверки паузы используют снимок, протестированы 32 комбинации флагов. Существующие флаги остаются источником истины.
+- C3 MRO в AST-карте, тематические тесты архитектуры и отрицательные проверки восстановления звука.
+- Команды захвата, CFR, кодирование, CoreAudio, настройки и финализация не изменены; в `recording_control` изменены только условия трёх проверок паузы. Результаты — [матрица тестирования](Docs/TEST_MATRIX.md).
+
+---
+
+<a name="v60"></a>
+
+### v60 — Диагностика, экспорт, отзывчивость и навигация для ИИ
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-ai-maintenance-v60`
+
+- Манифест и снимок включают только активные исходники приложения, исключая work, резервные копии, окружения и проверочные скрипты.
+- Проверка длительности и кодека обрезаемого видео выполняется в фоне; ошибки FFprobe блокируют экспорт, HEVC-тег зависит от исходного кодека, а не настроек записи.
+- До первого подтверждения хода записи таймер не показывает неподтверждённое время. После сохранения таймер ожидания остаётся на нуле; фактические счётчики медиа и времени не изменены.
+- Штатный выход ждёт потоки скриншотов, финализации и диагностики, очищает процессы в отдельном потоке и затем уничтожает корневое окно.
+- Выделены `source_inventory`, `media_export` (неизменяемый VideoMetadata) и `diagnostic_rules` (три неизменённых AST-тела); публичные методы сохранены.
+- Изолированный `check_project.py`, отчёт с SHA-256 и статусами, генератор AST-карты, инструкции для ИИ и матрица проверок. Рабочие данные и история исключены из Git, входы релиза сохранены.
+- Команды захвата, CFR, NVENC, выключатель DXcam и аудиоконвейер не изменены.
+
+> **Проверки:** Windows, Python 3.13.6: 16 проверочных скриптов, compileall, изоляция и хеши пройдены, включая синтетические H.264/H.265 NVENC. Контролируемый реальный захват ddagrab/NVENC H.264 (320 × 240, 30 FPS, два сегмента, пауза, итог 6,200 с), обрезка до 5,200 с, таймер 00:00:00, манифест 37 файлов, 0 оставшихся дочерних процессов. Физический звук, полный экран, длительный тест, глобальные горячие клавиши, автозапуск, трей и EXE не подтверждены.
+
+---
+
+<a name="v59"></a>
+
+### v59 — Защита области записи и совместимость настроек
+
+**Дата:** 01.12.2026 · **Сборка:** `2026-12-01-audit-safety-v59`
+
+- Некорректная область прерывает подготовку команды вместо записи всего экрана; нормальная область и полный экран не изменены.
+- Пустой, повреждённый или неполный файл не затирает более полную исправную резервную копию; пустой основной файл восстанавливается из неё.
+- Типы и диапазоны известных настроек нормализуются, неизвестные поля сохраняются, координаты проверяются независимо. Сброс включает параметры инструментов скриншота. Отключённая клавиша записи сохраняется; повреждённые составные сроки хранения не запускают преждевременное удаление.
+- CI запускает все `verify*.py`, включая интеграционную проверку FFmpeg без обязательного GPU.
+- При задержке первого сообщения о ходе записи FFmpeg стартовый якорь системного звука уточняется по согласованным ранним CFR-отсчётам того же сегмента; без достаточных данных исходный якорь сохраняется.
+- Формирование FPS, CFR по реальному времени, NVENC, кодеки и выключатель DXcam не изменены.
+
+---
+
+<a name="interface"></a>
+
+## 🎨 1 декабря 2026 — интерфейс и настройки
+
+<a name="v58"></a>
+
+### v58 — Надёжность настроек записи и отображение в узком окне
+
+**Дата:** 01.12.2026 · 18:09:49 (UTC+3) · **Сборка:** `2026-12-01-settings-reliability-v58`
+
+- **Исправлено:** сводка, проверка диска и сохранение используют один путь. Пустое поле выбирает стандартную папку, недоступная папка блокирует старт с объяснением.
+- **Исправлено:** настройки отсчёта, показа клавиш и открытия папки сохраняются сразу после изменения. Ошибка записи настроек заменяет предыдущую отметку «Сохранено».
+- **Исправлено:** конфликтующие горячие клавиши отклоняются до сохранения. Сброс обновляет поле снимка, а список мониторов отражает доступные экраны.
+- **Исправлено:** сводка прокручивается отдельно и оставляет место текущему разделу. Вкладки, профили и поиск подстраиваются под крупный текст, а длинные названия аудиоустройств полностью видны в списке при достаточной ширине экрана.
+- **Исправлено:** поиск понимает «автостоп», а открытие папки настроек работает до создания settings.json.
+- **Проверки:** настройки проверены в изолированном Windows/Tkinter при обычном размере текста и двукратном увеличении. Запись экрана, физические устройства, глобальные клавиши Windows и EXE не проверялись.
+
+---
+
+<a name="v57"></a>
+
+### v57 — Исправления настроек после проверки
+
+**Дата:** 01.12.2026 · 17:38:16 (UTC+3) · **Сборка:** `2026-12-01-settings-audit-v57`
+
+- **Исправлено:** выбор монитора сразу ставится на автосохранение, даже если пользователь больше ничего не меняет.
+- **Исправлено:** ошибочный ввод в полях автоостановки и логов сохраняет последнее принятое значение. Дробные минуты и размер лога можно вводить с запятой.
+- **Исправлено:** сроки хранения принимаются после завершения ввода. Промежуточные цифры не влияют на очистку. При загрузке старых файлов сохраняются прежние фактические сроки, включая бессрочное хранение.
+- **Проверки:** дефекты воспроизведены на v56. Изолированный запуск Windows/Tkinter на v57 подтвердил шесть вкладок, поиск, пять профилей, смену формата, блокировку, сброс, посимвольный ввод срока, параметры очистки с тестовой заглушкой, быстрый выход и восстановление настроек после запуска. Прошли compileall, verify_project.py и 43 профильных теста. Физические устройства, глобальные клавиши, реальные записи и EXE не проверялись.
+
+---
+
+<a name="v56"></a>
+
+### v56 — Новый дизайн шести вкладок настроек
+
+**Дата:** 01.12.2026 · 17:18:03 (UTC+3) · **Сборка:** `2026-12-01-settings-layout-v56`
+
+- **Изменено:** настройки оформлены по утверждённому макету. Общая сводка записи показывает источник, видео, звук, папку и оценку размера. В узком окне сводка сворачивается в строку.
+- **Изменено:** видео и управление собраны в раскрывающиеся блоки, звук разделён на карточки микрофона и компьютера. Поиск раскрывает нужный блок и переводит фокус к полю.
+- **Изменено:** пять профилей с подсказками сами выбирают частоту кадров, битрейт и кодер. Сохранённые значения применяются до выбора нового профиля или сброса.
+- **Проверки:** Изолированный запуск Windows/Tkinter через main.py при 860×480, 660×470 и 1160×740. Проверены шесть вкладок, поиск с прокруткой и фокусом, пять профилей и параметры подготовки FFmpeg, резервный кодер, автосохранение JSON, отмена сброса и блокировка при записи. Прошли compileall, verify_project.py, verify_ui_responsiveness.py, verify_settings_recovery.py и verify_recorder_redesign.py. Живая запись, устройства и EXE не проверялись.
+
+---
+
+<a name="v55"></a>
+
+### v55 — Переработанные настройки: обзор, пресеты, поиск, валидация, сброс и пауза
+
+**Дата:** 01.12.2026 · 16:05:00 (UTC+3) · **Сборка:** `2026-12-01-settings-redesign-v55`
+
+- **Добавлено:** новая первая вкладка настроек «Обзор» — чипы-сводка «что получится в файле» (монитор и разрешение, FPS/кодер/формат, звук, примерный размер минуты и свободное место на диске); клик по чипу открывает нужный раздел. Быстрые пресеты качества одним кликом: Экономный (30 FPS / 6 Мбит/с / x264), Стандартный (60 / 16 / NVENC — по умолчанию), Максимальный (120 / 40 / NVENC H.265). Пресет меняет только FPS, битрейт и кодирование; в settings.json пишутся сами поля, имя пресета не хранится.
+- **Добавлено:** поиск по настройкам — поле «Найти настройку» над вкладками показывает совпадения с указанием раздела, клик открывает вкладку и ставит фокус на найденное поле; Esc очищает.
+- **Добавлено:** видимая валидация числовых полей: битрейт 1–100, авто-остановка ≥ 0, дни хранения логов 0–3650, максимум файла лога 0.2–20 МБ. Неверное значение — красная рамка и подсказка с фактическим значением; ввод сохраняется через штатные нормализаторы.
+- **Добавлено:** «Сбросить вкладку» в каждой вкладке и «Опасная зона» на вкладке «Управление»: «Сбросить всё» с подтверждением, пути settings.json и «Логи проблем» с кнопками открытия. Дефолты собраны в единый `build_default_settings()` и совпадают с `app.py`.
+- **Добавлено:** бейдж «Сохранено ✓» в заголовке настроек после записи settings.json; баннер с объяснением, когда параметры заблокированы во время записи/сохранения (вкладку теперь можно открывать и во время записи — поля неактивны).
+- **Добавлено:** горячая клавиша «Пауза / продолжить» (по умолчанию ctrl+alt+p) — отдельная настройка `pause_hotkey`, регистрируется вместе с клавишами записи и скриншота, проверка конфликтов, обработка только во время записи.
+- **Изменено:** вкладки настроек — «Обзор», «Файл» (бывшая «Сохранение»; добавлены свободное место, оценка размера и пример имени файла), «Видео» (качество + курсор + вебкамера), «Звук» (добавлены «Проверить звук» и компактное предупреждение), «Управление» (объединяет бывшие «Скриншот» и «Дополнительно» + опасная зона), «Логи».
+- **Изменено:** длинные пояснения о ddagrab/NVENC и WASAPI/loopback свёрнуты в раскрывающиеся «Почему?».
+- **Исправлено:** авто-остановка по таймеру теперь сохраняется автоматически, как остальные настройки (раньше её изменение не запускало сохранение).
+- **Исправлено:** после окончания записи поле клавиши скриншота снова оставалось редактируемым (блокировка настроек ставила «normal» вместо «readonly»).
+- **Исправлено:** сброс вкладки больше не сообщает о ложных изменениях, когда строковое значение совпадает с числовым дефолтом (например, размер курсора «100» против 100).
+- **Исправлено:** первый поиск достраивает ещё не открытые вкладки, поэтому результаты покрывают все настройки программы.
+- **Проверки:** `python verify_project.py` (добавлена секция 3г: целостность пресетов, оценка размера, дефолты и их переменные, регистрация/снятие/обработка клавиши паузы, баннер блокировки, стиль Error.TEntry, readonly-восстановление и полнота поиска), `python -m compileall .`, импорт класса/версии и живой smoke-прогон интерфейса без записи (23 проверки: вкладки, сводка, пресеты, валидация, поиск, баннер, сброс). Реальную запись и регистрацию хоткеев на Windows не запускал — ручной тест описан в отчёте.
+
+---
+
+<a name="v54"></a>
+
+### v54 — Убрана кнопка «К записи» из настроек
+
+**Дата:** 01.12.2026 · 15:31:00 (UTC+3) · **Сборка:** `2026-12-01-settings-cleanup-v54`
+
+- **Изменено:** на вкладке «Настройки» убрана кнопка «К записи» — возврат к записи выполняется вкладкой «Запись экрана» в верхнем ряду, дублирующая кнопка больше не нужна. Заголовок «Настройки» остался, разделы настроек не менялись.
+- **Проверки:** живой прогон — вкладка настроек открывается, `settings_notebook` выбран на «Сохранение», кнопки «К записи» на странице нет; `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок.
+
+---
+
+<a name="v53"></a>
+
+### v53 — Настройки во вкладке главного окна и в стиле программы
+
+**Дата:** 01.12.2026 · 15:26:00 (UTC+3) · **Сборка:** `2026-12-01-settings-tab-v53`
+
+- **Изменено:** отдельное окно настроек убрано. Настройки открываются третьей вкладкой главного окна рядом с «Запись экрана» и «Последние записи»; туда ведут меню «Файл», кнопка на плавающей панели и кнопка вкладки. Заголовок «Screen Recorder Pro» и отдельная полоса шапки удалены — содержимое начинается с вкладок, вкладка «Настройки» сразу под рукой.
+- **Изменено:** оформление настроек в стиле программы: разделы («Файл», «Качество видео», «Устройства и громкость» и т. д.) показаны белыми карточками со скруглением, как в главном окне, кнопки используют программный стиль, заголовки и подсказки — общие стили приложения.
+- **Исправлено:** проверка «видна ли вкладка Звук» больше не привязана к отдельному окну (`settings_window`), поэтому индикаторы и автообновление устройств работают так же, как раньше.
+- **Проверки:** живой прогон — настройки открываются вкладкой, `settings_window is None`, вкладка «Звук» включает `is_audio_settings_visible()`, возврат на «Запись экрана» выключает; снимки вкладок; `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+
+---
+
+<a name="v52"></a>
+
+### v52 — «Записать область» сразу начинает запись
+
+**Дата:** 01.12.2026 · 15:14:00 (UTC+3) · **Сборка:** `2026-12-01-area-autostart-v52`
+
+- **Изменено:** нажатие «Записать область» на плавающей панели теперь выбирает прямоугольник и сразу запускает запись именно этой области — отдельно нажимать «Запись» больше не нужно. Отмена выделения ничего не запускает, главное окно на время выбора и старта не показывается. Выбор области в главном окне по-прежнему только подготавливает запись.
+- **Проверки:** живой прогон с подменённым выделением — после «Записать область» выставляются `_pending_region` и `capture_source="area"`, вызывается старт записи; при отмене старта нет; 3 новых регрессионных теста (25 в `verify_ui_responsiveness.py`), `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Реальную запись области не запускал.
+
+---
+
+<a name="v51"></a>
+
+### v51 — «Записать область» рядом с кнопкой записи
+
+**Дата:** 01.12.2026 · 15:10:00 (UTC+3) · **Сборка:** `2026-12-01-region-button-v51`
+
+- **Изменено:** кнопка «Область» на плавающей панели переименована в «Записать область» и стоит теперь сразу после кнопки «Запись», перед «Главное окно». Во время записи кнопка скрывается, а после неё возвращается на то же место (раньше она возвращалась в конец ряда).
+- **Проверки:** живая проверка порядка кнопок в ряду до, во время и после записи; снимок панели; `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+
+---
+
+<a name="v50"></a>
+
+### v50 — Вкладки «Запись экрана» и «Последние записи»
+
+**Дата:** 01.12.2026 · 15:01:00 (UTC+3) · **Сборка:** `2026-12-01-recent-records-v50`
+
+- **Добавлено:** главное окно разделено на две вкладки — «Запись экрана» и «Последние записи». После сохранения записи окно само открывает «Последние записи»; вернуться к настройке можно кнопкой вкладки.
+- **Добавлено:** на вкладке «Последние записи» есть карточка последнего видео и список недавних записей с кнопками «Открыть», «Показать в папке», «Удалить…», «Убрать из списка» и контекстным меню по правой кнопке; двойной клик или Enter открывает запись.
+- **Исправлено:** удалённый с диска файл больше не исчезает из списка — история хранится в `recent_recordings.json` (`RECENT_RECORDINGS_PATH`), такая запись показывается с пометкой «удалён», кнопки открытия и удаления для неё заблокированы, а «Убрать из списка» очищает запись истории.
+- **Проверки:** живой прогон — регистрация записей, удаление файла вне программы (строка осталась с пометкой), «Убрать из списка», удаление через список с подтверждением; 3 новых регрессионных теста в `verify_ui_responsiveness.py`, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+
+---
+
+<a name="v49"></a>
+
+### v49 — «Настройки» открываются с плавающей панели
+
+**Дата:** 01.12.2026 · 14:51:00 (UTC+3) · **Сборка:** `2026-12-01-panel-settings-v49`
+
+- **Добавлено:** в ряд кнопок плавающей панели добавлена кнопка «  Настройки» со значком. Она открывает то же окно настроек, что и главное окно, поэтому не нужно искать его на экране. Во время записи кнопка блокируется вместе с остальными настройками.
+- **Проверки:** живые проверки — панель 779x107, кнопка открывает окно «Настройки записи», состояние normal → disabled во время записи → normal после; проверена и при скрытом главном окне. `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Живую запись не запускал.
+
+---
+
+<a name="v48"></a>
+
+### v48 — Звук на плавающей панели: выбор устройств и уровни
+
+**Дата:** 01.12.2026 · 14:48:00 (UTC+3) · **Сборка:** `2026-12-01-panel-audio-v48`
+
+- **Добавлено:** сверху плавающей панели появился блок звука — микрофон и звук компьютера с переключателем «Вкл.», списком устройств и полосками уровня. Списки те же, что в главном окне, и обновляются вместе с ним; во время записи переключатели и списки блокируются.
+- **Изменено:** полоски уровня продублированы на панели и остаются живыми ещё несколько секунд после её закрытия, поэтому при следующем наведении значения уже готовы (процессы не перезапускаются на каждое наведение).
+- **Проверки:** живые замеры — панель 656x107, уровень микрофона 11–55% и звука компьютера 76–90%, выбор устройства из списка меняет `mic_device_var`, выключение переключателем даёт «Не записывать» и метку «выкл.», на время записи элементы заблокированы; снимки панели, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 13 профильных проверок (новый тест на обновление списков устройств на панели). Живую запись не запускал.
+- **Документация:** раздел «Индикаторы уровня» в `Docs/04_AUDIO_PIPELINE.md` дополнен описанием панели.
+
+---
+
+<a name="v47"></a>
+
+### v47 — Индикаторы звука работают постоянно
+
+**Дата:** 01.12.2026 · 14:37:00 (UTC+3) · **Сборка:** `2026-12-01-live-level-meters-v47`
+
+- **Исправлено:** индикаторы микрофона и системного звука показывали 0%, пока не нажать «Проверить звук», поэтому при реальном звуке полоски стояли пустыми. Теперь уровни работают автоматически, пока окно видно: в главном окне и на вкладке «Звук» в настройках.
+- **Изменено:** индикаторы выключаются на время записи, снимка экрана, при сворачивании и в трее и включаются снова, когда окно вернули; кнопка «Проверить звук» теперь перепроверяет список устройств и перезапускает индикаторы вместо включения/выключения проверки.
+- **Проверки:** живые замеры с реальным звуком — без нажатия кнопки уровень доходил до 58–81%, в настройках до 56–81%, при скрытом окне процессы гасли и уровни сбрасывались в 0%, после возврата окна снова 72%; 6 новых регрессионных тестов в `verify_ui_responsiveness.py`, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Микрофон на этой машине молчит (0%) — проверить с рабочим микрофоном отдельно.
+- **Документация:** раздел «Индикаторы уровня» в `Docs/04_AUDIO_PIPELINE.md`.
+
+---
+
+<a name="v46"></a>
+
+### v46 — «Готово к записи» убрано с плавающей панели
+
+**Дата:** 01.12.2026 · 12:46:00 (UTC+3) · **Сборка:** `2026-12-01-panel-status-v46`
+
+- **Изменено:** на плавающей панели подпись «● Готово к записи» больше не показывается — в покое панель начинается сразу с таймера. Состояния «● Запись», «⏸ Пауза» и «Сохраняю видео» по-прежнему появляются слева от таймера, как только запись началась, и исчезают после её завершения.
+- **Проверки:** проверка на живом окне (label в покое скрыт, при «● Запись» появляется и после сброса снова скрывается), снимки панели в покое и во время записи, `verify_project.py`, `python -m compileall .`, импорт класса/версии и профильные UI-проверки. Живая запись и EXE отдельно не проверялись.
+
+---
+
+<a name="v45"></a>
+
+### v45 — Значки на одной линии с подписями
+
+**Дата:** 01.12.2026 · 12:41:00 (UTC+3) · **Сборка:** `2026-12-01-icon-alignment-v45`
+
+- **Исправлено:** текст в кнопках стоял ниже значков. ttk центрирует картинку по строке текста, а видимый центр букв без выносных элементов выше центра строки. Теперь значки рисуются чуть компактнее (14 px в поле 16 px) и опущены на 1 px: у кнопки «Стоп» центры значка и подписи совпадают (0 px вместо 1,5 px).
+- **Изменено:** кнопка «Пауза» получила значок картинкой вместо символа «⏸» из шрифта — этот символ тоже вставал выше строки. В состоянии паузы значок меняется на «▶» вместе с подписью «Продолжить»; подписи и размеры прежние, ширина кнопки стала как у «Стоп» (119 px вместо 99 px).
+- **Проверки:** замеры центров значков и подписей по пикселям до/после, снимки кнопок в состояниях «покой / запись / пауза», `verify_project.py`, `python -m compileall .`, импорт класса/версии и профильные UI-проверки. Живая запись и EXE отдельно не проверялись.
+
+---
+
+<a name="v44"></a>
+
+### v44 — Иконка «Стоп» видна у выключенной кнопки
+
+**Дата:** 01.12.2026 · 12:35:00 (UTC+3) · **Сборка:** `2026-12-01-stop-icon-v44`
+
+- **Исправлено:** у выключенной кнопки «Стоп» белый контур квадрата почти не читался на светлом фоне. Теперь у иконки две картинки: белая для красной активной кнопки и тёмная (`MUTED`, как цвет текста выключенной кнопки) для состояния `disabled`. Размеры и остальное оформление не менялись.
+- **Проверки:** снимки кнопок в выключенном и включённом состоянии (иконка читается в обоих), `verify_project.py`, `python -m compileall .`, импорт класса/версии и профильные UI-проверки. Живая запись и EXE отдельно не проверялись.
+
+---
+
+<a name="v43"></a>
+
+### v43 — Окно рисуется быстро, кнопки прежнего размера
+
+**Дата:** 01.12.2026 · 12:32:00 (UTC+3) · **Сборка:** `2026-12-01-compact-theme-v43`
+
+- **Исправлено:** первый показ главного окна занимал 4–5 секунд, и всё это время приложение не реагировало на нажатия. Причина — плитка рамок в теме интерфейса: при рамке 10 px её ровная середина была всего 2 px, и Tk заполнял каждую карточку и кнопку сотнями мелких копий.
+- **Изменено:** плитка кнопок, меток и переключателей стала 64x22 px вместо 22x22 (`THEME_TILE_WIDTH`/`THEME_TILE_HEIGHT`). Высота 22 px сохраняет прежние размеры элементов, ширина 64 px ускоряет заливку, потому что кнопки и так шире. Карточки используют плитку 64x64 (`THEME_CARD_TILE`): их размер задают контент и сетка. Скругления, цвета и отступы не менялись.
+- **Исправлено:** первый показ окна — 4,2–5,7 с → 0,39–0,40 с; изменение размера окна — 4–16 с → 0,45–0,56 с; замирание цикла событий сразу после запуска — 2,5–4,7 с → ~0,2 с. Размеры элементов прежние: кнопки 31 px высотой, карточки 426x242 и 378x242, окно 860x480. Отличие снимка окна от прежнего варианта — 28 пикселей из 412 800 в нижней кромке окна.
+- **Проверки:** замеры на живом приложении до/после, посимвольное сравнение снимков, размеры всех кнопок главного окна и настроек до/после, `verify_project.py`, `python -m compileall .`, импорт класса/версии и 12 профильных проверок. Новая проверка в `verify_ui_responsiveness.py` держит высоту плитки 22 px и широкий центр карточной плитки. Живая запись, звук, EXE и масштаб DPI 150% отдельно не проверялись.
+
+---
+
+<a name="v41"></a>
+
+### v41 — Убраны лишние подписи в главном окне
+
+**Дата:** 01.12.2026 · 12:04:00 (UTC+3) · **Сборка:** `2026-12-01-clean-header-v41`
+
+- **Изменено:** из шапки главного окна убран бейдж «● Готово к записи». Он постоянно висел рядом с заголовком «Запись экрана» и в состоянии покоя ничего не сообщал. Состояние записи осталось видно по таймеру и подписи хода записи в главном окне и по индикатору на плавающей панели; тексты индикатора («● Запись», «⏸ Пауза», «Сохраняю видео») не изменились.
+- **Изменено:** из строки папки сохранения убрана надпись «MP4 · FPS автоматически» — там остался только путь к папке. Формат и режим FPS по-прежнему выбираются и отображаются в настройках и продолжают участвовать в команде FFmpeg.
+- **Проверки:** `verify_project.py`, `python -m compileall .` и импорт класса/версии прошли (`APP_BUILD` 2026-12-01-clean-header-v41). Живой запуск `python main.py` подтвердил: в шапке нет бейджа, в нижней строке нет формата и FPS. Запись, звук и EXE в этой правке не затрагивались и не проверялись.
+
+---
+
+<a name="v40"></a>
+
+### v40 — Компактная панель рисования и явный карандаш
+
+**Дата:** 01.12.2026 · 11:44:28 (UTC+3) · **Сборка:** `2026-12-01-drawing-tools-v40`
+
+- **Изменено:** «Инструменты» собраны в две строки: отдельная кнопка «Карандаш» с состоянием, палитра с выделением выбранного цвета, толщина с числом в px. Переключатели камеры и нескрытия панели выровнены с подписями и отделены масштабируемым отступом 8 px.
+- **Изменено:** выбор цвета сам по себе не включает перехват мыши. Выключение карандаша и Esc скрывают рисунки до следующего включения; «Очистить рисунки» стирает линии, сохраняя режим карандаша. При остановке записи рисунки сбрасываются.
+- **Исправлено:** единственная кнопка «Главное окно» остаётся доступной во время записи и переходов. Переключатель камеры отражает фактическое состояние окна предпросмотра.
+- **Исправлено:** отказ прозрачности слоя освобождает ссылку на уничтоженное окно, показывает ошибку и позволяет повторить включение карандаша.
+- **Проверки:** 26 регрессионных unittest, verify_project, compileall и импорт класса/версии прошли в отдельной копии с проверкой путей состояния. Проверены отрисовка и границы контролов при масштабе шрифтов Tk 100% и 150%; независимая проверка подтвердила восстановление после отказа и время жизни изображений переключателей. Живая запись, глобальный Esc, камера, смена системного DPI и EXE отдельно не проверены.
+
+---
+
+<a name="v39"></a>
+
+### v39 — Отзывчивые ползунки и фоновые проверки запуска
+
+**Дата:** 01.12.2026 · 11:14:09 (UTC+3) · **Сборка:** `2026-12-01-responsive-controls-v39`
+
+- **Исправлено:** ползунки настроек обрабатывают нажатие, перетаскивание и отпускание как один жест. Крайние значения совпадают с реальной дорожкой Tk, отключённые элементы не изменяются; управление стрелками сохранено.
+- **Исправлено:** поиск незавершённых записей и очистка логов выполняются в фоне, без файлового обхода в обработчике Tk. Повторные запросы не создают вторую задачу, поздние результаты не показывают диалоги после закрытия или во время записи. Очистка повторно защищает активную папку и прекращается при начале записи/выходе.
+- **Исправлено:** ожидание фоновой готовности FFmpeg перед записью переведено на `after()`. Во время ожидания работают остановка и выход; повторный старт блокируется. Диагностика сохраняет исходный момент клика.
+- **Изменено:** повторные снимки состояния используют кэш сведений об ОС, процессоре и PATH; текущий путь FFmpeg обновляется отдельно.
+- **Проверки:** регрессии ползунков на настоящих Tk-виджетах, фоновые операции с искусственными задержками, отмена/выход и сохранность активных логов; независимая проверка очереди через настоящий `mainloop`. Исправлен устаревший trigger теста остановки записи. Выполнены регрессии сохранения с искусственными FFmpeg-входами. Полное время запуска, реальные устройства/захват и EXE отдельно не проверены.
+
+---
+
+<a name="v38"></a>
+
+### v38 — Плавный старт записи, кнопки, ползунки и светлые настройки
+
+**Дата:** 01.12.2026 · 10:34:00 (UTC+3) · **Сборка:** `2026-12-01-ui-freeze-fixes-v38`
+
+- **Исправлено:** из обработчика «Начать запись» убраны реентрантные `root.update()`-циклы
   (ожидание preflight и проверка старта FFmpeg). Вложенная обработка кликов и
   таймеров внутри нажатия кнопки давала повторные срабатывания, «неживые» кнопки
   и ощущение зависания окна на несколько секунд. Теперь циклы только перерисовывают
   интерфейс (`update_idletasks`), а ожидание preflight сокращено до 0.4 с; при
   неготовом кэше запись стартует с залогированным CPU-fallback.
-- Fixed: изменение размера главного окна больше не «залипает»: `<Configure>`
+- **Исправлено:** изменение размера главного окна больше не «залипает»: `<Configure>`
   приходил потоком при каждом шаге растягивания, и каждая пара событий
   пересчитывала переносы надписей и перекомпоновывала окно. Пересчёт выполняется
   один раз после короткой паузы.
-- Fixed: плавающая панель не закрывалась под курсором: автоскрытие увеличено до
+- **Исправлено:** плавающая панель не закрывалась под курсором: автоскрытие увеличено до
   1 секунды, возврат мыши на индикатор отменяет уже запланированное скрытие.
-- Fixed: кнопки «Пауза» и «Стоп» больше не исчезают и не появляются между
+- **Исправлено:** кнопки «Пауза» и «Стоп» больше не исчезают и не появляются между
   записями — они всегда на панели и включаются только во время записи.
-- Changed: окно настроек переведено с тёмной темы (#1e1e1e) на светлую палитру
+- **Изменено:** окно настроек переведено с тёмной темы (#1e1e1e) на светлую палитру
   главного окна — единое оформление, читаемый текст и одинаковые кнопки.
-- Changed: ползунки получили крупный «хват» (высота 24 px вместо тонкой полоски),
+- **Изменено:** ползунки получили крупный «хват» (высота 24 px вместо тонкой полоски),
   а клик по дорожке сразу ставит точное значение под курсором — не нужно долго
   перетаскивать. Это касается громкости микрофона и системного звука, размера
   подсветки курсора, размера плавающей кнопки и толщины карандаша на панели.
-- Changed: на кликабельные кнопки и ползунки добавлен курсор-рука.
+- **Изменено:** на кликабельные кнопки и ползунки добавлен курсор-рука.
 
-### 2026-12-01T10:19:31+03:00 — Ускорен запуск окна и открытие настроек
+---
 
-Сборка 2026-12-01-responsive-startup-v37.
+<a name="v37"></a>
+
+### v37 — Ускорен запуск окна и открытие настроек
+
+**Дата:** 01.12.2026 · 10:19:31 (UTC+3) · **Сборка:** `2026-12-01-responsive-startup-v37`
 
 - Главное окно становится видимым после размещения кнопок. Опрос устройств и ожидание трея выполняются без блокировки окна.
 - Плавающая панель и окна рисования создаются по обращению. Настройки строят вкладки при первом открытии.
 - Перечисление устройств использует один запрос DirectShow для звука и камеры. При сбое опроса сохраняется текущий выбор.
 - Подсчёт объёма логов выполняется в фоне по запросу вкладки. При автоочистке содержимое читается только там, где тип лога влияет на срок хранения.
 
-### 2026-12-01T09:37:19+03:00 — Новый интерфейс записи экрана
+---
 
-Сборка 2026-12-01-recorder-ui-v36.
+<a name="v36"></a>
+
+### v36 — Новый интерфейс записи экрана
+
+**Дата:** 01.12.2026 · 09:37:19 (UTC+3) · **Сборка:** `2026-12-01-recorder-ui-v36`
 
 - Светлые экраны подготовки и результата, компактная плавающая панель и кнопка в том же стиле. Панель раскрывается с зазором и учитывает границы монитора.
 - Источники микрофона и звука компьютера выбираются отдельно. Под каждым списком есть горизонтальная шкала, в том числе для системного звука через Windows CoreAudio.
 - Область подтверждается отдельным запуском записи. Готовое видео, папка, обрезка, GIF и доступные логи открываются с экрана результата.
 
-### 2026-09-21T14:12:36+03:00 — Надёжный запуск FFmpeg и сохранение из фонового потока
+---
 
-- Fixed: ошибка запуска читателей FFmpeg или сборщика нагрузки завершает созданный
+<a name="archive"></a>
+
+## 📚 Ранние изменения
+
+### Надёжный запуск FFmpeg и сохранение из фонового потока
+
+**Дата:** 21.09.2026 · 14:12:36 (UTC+3)
+
+- **Исправлено:** ошибка запуска читателей FFmpeg или сборщика нагрузки завершает созданный
   процесс до резервного захвата; если завершение не подтверждено, повторный запуск
   блокируется, процесс остаётся под контролем приложения.
-- Fixed: сборка MP4/MOV получает признак HEVC до старта worker и больше не читает
+- **Исправлено:** сборка MP4/MOV получает признак HEVC до старта worker и больше не читает
   Tkinter-переменную кодека из фонового потока.
-- Added: регрессии verify_start_save_failures.py и контракт изоляции проверок.
-- Verification: 51 unit-тест, 13 проверок сохранения с FFmpeg, verify_project,
+- **Добавлено:** регрессии verify_start_save_failures.py и контракт изоляции проверок.
+- **Проверки:** 51 unit-тест, 13 проверок сохранения с FFmpeg, verify_project,
   compileall и импорт; три инъекции ошибок запуска настоящего FFmpeg подтвердили
   завершение процесса и освобождение каналов. Живой захват, устройства и EXE
   отдельно не проверялись.
+
+---
 
 ### Ранее внесённые изменения без указанной даты
 
@@ -758,3 +1204,7 @@ Build 2026-12-02-finalize-exit-v92.
   признаком принадлежности программе и не завершает чужие процессы по этим словам.
 
 История в этом файле начинается с этих исправлений; прежние изменения не реконструированы.
+
+---
+
+[К началу журнала](#) · [Все опубликованные релизы](https://github.com/zeter1/zeter-screen-recorder/releases)
