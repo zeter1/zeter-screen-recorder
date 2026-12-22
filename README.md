@@ -1,23 +1,115 @@
-# ZeTer Screen Recorder
+<div align="center">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Docs/branding/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="Docs/branding/banner-light.svg">
-  <img alt="ZeTer Screen Recorder — фирменный баннер с символом записи и звуковой волной" src="Docs/branding/banner-light.svg" width="960">
+  <img alt="ZeTer Screen Recorder — screen capture, audio and export" src="Docs/branding/banner-light.svg" width="960">
 </picture>
+
+# ZeTer Screen Recorder
 
 **Записывайте экран. Объясняйте наглядно. Делитесь результатом.**
 
-ZeTer Screen Recorder — переносимое приложение для Windows, которое объединяет запись экрана со звуком, скриншоты с разметкой и обработку готового видео. Подходит для видеоинструкций, демонстраций программ и фиксации ошибок.
+Портативная программа для Windows: запись экрана со звуком, скриншоты с разметкой и обработка видео в одном приложении.
+
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2563eb?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Portable](https://img.shields.io/badge/Portable-EXE-475569?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Release tag](https://img.shields.io/github/v/release/zeter1/zeter-screen-recorder?label=Release%20tag&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
+
+[![Downloads](https://img.shields.io/github/downloads/zeter1/zeter-screen-recorder/total?label=Asset%20downloads&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Stars](https://img.shields.io/github/stars/zeter1/zeter-screen-recorder?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/stargazers) [![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)](#development) [![FFmpeg](https://img.shields.io/badge/FFmpeg-29834a?style=flat-square)](#features)
+
+[![Скачать EXE](https://img.shields.io/badge/%D0%A1%D0%9A%D0%90%D0%A7%D0%90%D0%A2%D0%AC%20EXE%20%7C%20WINDOWS%20x64-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)
+
+Без отдельной установки Python и FFmpeg.
+
+[Все релизы](https://github.com/zeter1/zeter-screen-recorder/releases) · [SHA-256](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.sha256.txt) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
 **Русский** · [English](README_EN.md)
 
-[![Windows x64](https://img.shields.io/badge/Windows-x64-64748b?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases)
-[![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
+[Сайт разработчика](https://dkoles.com/) · [Telegram](https://t.me/zeter1) · [GitHub](https://github.com/zeter1)
 
-**[Скачать EXE · Windows x64](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)** · [Все релизы](https://github.com/zeter1/zeter-screen-recorder/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
+</div>
 
-[Быстрый старт](#quick-start) · [Возможности](#features) · [Интерфейс](#screenshots) · [Горячие клавиши](#hotkeys) · [Разработка](#development) · [Поддержка](#support)
+---
+
+[Быстрый старт](#quick-start) · [Возможности](#features) · [Интерфейс](#screenshots) · [Требования](#requirements) · [Горячие клавиши](#hotkeys) · [Разработка](#development) · [Поддержка](#support)
+
+## Рабочее пространство для записи экрана
+
+[![Запись экрана](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
+
+*Выберите монитор или область, источники звука и начните запись.*
+
+Реальный интерфейс опубликованной версии v104. Более новые сборки могут отличаться.
+
+<a id="features"></a>
+
+## Возможности
+
+### Запись экрана
+
+Монитор или область, FPS, качество и битрейт; Desktop Duplication и GDI.
+
+### Звук
+
+Микрофон, системный звук Windows, проверка уровней и CoreAudio fallback.
+
+### Аппаратное ускорение
+
+NVIDIA NVENC H.264/H.265; CPU x264/x265 без совместимой NVIDIA.
+
+### Скриншоты
+
+Выделение области, стрелки, рисование и буфер обмена.
+
+### Обработка видео
+
+Обрезка, точный экспорт MP4 и создание GIF без перезаписи исходника.
+
+### Управление записью
+
+Пауза, отсчёт, автоостановка, горячие клавиши, плавающая панель и трей.
+
+### Менеджер записей
+
+История, открытие файлов и папок, скрытие записей и корзина.
+
+### Инструменты демонстрации
+
+Аннотации, подсветка курсора, предпросмотр веб-камеры.
+
+## Для кого программа
+
+- Преподаватели и авторы контента — видеоуроки и инструкции.
+- Разработчики и тестировщики — демонстрации и фиксация ошибок.
+- Фрилансеры и техподдержка — видеоотчёты и объяснение решений.
+
+<details>
+<summary>Полный список возможностей</summary>
+
+### Для каких задач
+
+| Сценарий | Что пригодится |
+| --- | --- |
+| Видеоинструкция | Микрофон, подсветка курсора, аннотации и предпросмотр камеры |
+| Демонстрация программы | Захват отдельной области, системный звук, пауза и продолжение |
+| Сообщение об ошибке | Короткая запись или скриншот со стрелками; диагностические журналы при необходимости |
+
+### Основные инструменты
+
+| Подсистема | Что умеет |
+| --- | --- |
+| Захват экрана | Монитор или область; FFmpeg Desktop Duplication (`ddagrab`), автоматический режим с GDI fallback или GDI вручную |
+| Кодирование | NVIDIA NVENC H.264/H.265 (HEVC), CPU x264/x265; профили качества, FPS и битрейт |
+| Видео | MP4, MKV, AVI, MOV; пауза и продолжение со сборкой сегментов в итоговый файл |
+| Звук | Микрофон и системный звук Windows, проверка уровней; резервный CoreAudio loopback |
+| Скриншоты | Выбор области на замороженном изображении рабочего стола, стрелки и рисование, копирование в буфер обмена |
+| Управление | Настраиваемые глобальные горячие клавиши, плавающая панель, отсчёт перед стартом, автоостановка, трей и автозапуск |
+| Настройки | Профили качества, поиск параметров, оценка размера записи, видимость, размер и подсветка курсора |
+| Дополнительно | Аннотации поверх экрана, предпросмотр веб-камеры |
+| Последние записи | История, открытие видео и папки, скрытие записи из списка без удаления, удаление через корзину |
+| Обработка результата | Обрезка начала/конца, точная обрезка с экспортом H.264/AAC MP4, создание GIF без перезаписи исходного видео |
+| Диагностика | Журналы FFmpeg, таймингов, плавности, аудио и завершения процессов |
+
+</details>
 
 <a id="quick-start"></a>
 
@@ -48,51 +140,43 @@ Get-Content .\ZeTer-Screen-Recorder.sha256.txt
 
 </details>
 
-<a id="features"></a>
-
-## Возможности
-
-### Для каких задач
-
-| Сценарий | Что пригодится |
-| --- | --- |
-| Видеоинструкция | Микрофон, подсветка курсора, аннотации и предпросмотр камеры |
-| Демонстрация программы | Захват отдельной области, системный звук, пауза и продолжение |
-| Сообщение об ошибке | Короткая запись или скриншот со стрелками; диагностические журналы при необходимости |
-
-### Основные инструменты
-
-| Подсистема | Что умеет |
-| --- | --- |
-| Захват экрана | Монитор или область; FFmpeg Desktop Duplication (`ddagrab`), автоматический режим с GDI fallback или GDI вручную |
-| Кодирование | NVIDIA NVENC H.264/H.265 (HEVC), CPU x264/x265; профили качества, FPS и битрейт |
-| Видео | MP4, MKV, AVI, MOV; пауза и продолжение со сборкой сегментов в итоговый файл |
-| Звук | Микрофон и системный звук Windows, проверка уровней; резервный CoreAudio loopback |
-| Скриншоты | Выбор области на замороженном изображении рабочего стола, стрелки и рисование, копирование в буфер обмена |
-| Управление | Настраиваемые глобальные горячие клавиши, плавающая панель, отсчёт перед стартом, автоостановка, трей и автозапуск |
-| Настройки | Профили качества, поиск параметров, оценка размера записи, видимость, размер и подсветка курсора |
-| Дополнительно | Аннотации поверх экрана, предпросмотр веб-камеры |
-| Последние записи | История, открытие видео и папки, скрытие записи из списка без удаления, удаление через корзину |
-| Обработка результата | Обрезка начала/конца, точная обрезка с экспортом H.264/AAC MP4, создание GIF без перезаписи исходного видео |
-| Диагностика | Журналы FFmpeg, таймингов, плавности, аудио и завершения процессов |
-
 <a id="screenshots"></a>
 
 ## Интерфейс программы
 
-[![Главное окно ZeTer Screen Recorder v104: выбор монитора или области, источники звука и управление записью](Docs/screenshots/01-screen-recording.png)](Docs/screenshots/01-screen-recording.png)
+Все снимки относятся к v104. Нажмите на изображение, чтобы увеличить.
 
-*Главное окно v104 — выберите, что записать, проверьте звук и начните запись.*
+### Последние записи
 
-| Последние записи | Настройки |
+[![Последние записи](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png)
+
+*Открывайте сохранённые видео, папки и инструменты экспорта.*
+
+### Настройки
+
+[![Настройки](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png)
+
+*Настраивайте качество, FPS, кодирование и управление.*
+
+### О программе
+
+[![О программе](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png)
+
+*Версия и контакты разработчика.*
+
+<a id="requirements"></a>
+
+## Системные требования и форматы
+
+| Компонент | Требования и поддержка |
 | --- | --- |
-| [![История и действия с видео](Docs/screenshots/02-recent-recordings.png)](Docs/screenshots/02-recent-recordings.png) | [![Настройки качества и управления](Docs/screenshots/03-settings.png)](Docs/screenshots/03-settings.png) |
+| ОС | Windows x64; основная среда разработки — Windows 11 |
+| GPU | Совместимая NVIDIA для NVENC; иначе кодирование на CPU |
+| Диск | Доступная для записи папка и свободное место |
+| Контейнеры | MP4, MKV, AVI, MOV |
+| Кодеки | NVENC H.264/H.265, CPU x264/x265 |
 
-**О программе** — версия приложения и контакты разработчика.
-
-[![Вкладка «О программе»](Docs/screenshots/04-about.png)](Docs/screenshots/04-about.png)
-
-*Скриншоты v104. Нажмите на изображение, чтобы увеличить.*
+Универсальные минимальные требования к CPU/ОЗУ и предел разрешения не заявляются без аппаратных испытаний.
 
 <a id="hotkeys"></a>
 
@@ -238,3 +322,10 @@ GitHub Actions запускает проверки на Windows с Python 3.12 �
 
 - [Email](mailto:zeter11@gmail.com) · [Telegram](https://t.me/zeter1) · [Telegram-группа](https://t.me/zeterchat) · [Сайт](https://dkoles.com/)
 - [LinkedIn](https://www.linkedin.com/in/zeter/) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)
+
+
+## Другие проекты ZeTer
+
+[Портфолио](https://dkoles.com/) · [Все репозитории](https://github.com/zeter1?tab=repositories)
+
+Если программа полезна, поддержите проект звездой на [GitHub](https://github.com/zeter1/zeter-screen-recorder).

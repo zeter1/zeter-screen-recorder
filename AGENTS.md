@@ -44,3 +44,9 @@ v69: export/probe jobs используют background_jobs.py; GUI scheduler д
 v70: history refresh использует background_jobs с release_before_delivery=True только после завершения worker. Device refresh оставляет общий GUI dispatch, pending/notice сохраняются при отказе запуска и retry ограничен 1 секундой. Не менять физическую цепочку аудио из-за рефакторинга discovery.
 
 v71: hotkey_lifecycle.release_keyboard_handles сохраняет failed handles, освобождает остальные; optional logging не влияет на ownership. Старые registration/capture generations игнорируются при callback и delivery. Не включать fallback при живом незавершённом native thread. [Контракт](Docs/contracts/dispatch.md).
+
+## Защита презентационного README
+
+- README.md, README_EN.md, Docs/branding/ и Docs/screenshots/ — презентационное оформление владельца. Не переписывай, не упрощай, не заменяй баннеры, скриншоты, порядок разделов или контакты без отдельного явного разрешения владельца именно на README.
+- Задачи разработки, исправления ошибок, сборки и публикации такого разрешения не дают. При изменении функций предложи точечную правку владельцу; технические сведения веди в Docs/, историю изменений — только в CHANGELOG.md.
+- При разрешённой правке сохраняй паритет RU/EN, проверяй относительные ссылки, якоря, изображения и обе темы GitHub. Не выдавай макеты за реальные скриншоты, а CI — за аппаратную QA.
