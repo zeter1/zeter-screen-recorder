@@ -12,15 +12,15 @@
 
 A portable Windows app for screen and audio recording, annotated screenshots and video processing.
 
-[![Windows x64](https://img.shields.io/badge/Windows-x64-2563eb?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Portable](https://img.shields.io/badge/Portable-EXE-475569?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Release tag](https://img.shields.io/github/v/release/zeter1/zeter-screen-recorder?label=Release%20tag&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2563eb?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Portable](https://img.shields.io/badge/Portable-EXE-475569?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Release tag](https://img.shields.io/github/v/release/zeter1/zeter-screen-recorder?label=Release%20tag&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
 
 [![Downloads](https://img.shields.io/github/downloads/zeter1/zeter-screen-recorder/total?label=Asset%20downloads&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Stars](https://img.shields.io/github/stars/zeter1/zeter-screen-recorder?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/stargazers) [![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)](#development) [![FFmpeg](https://img.shields.io/badge/FFmpeg-29834a?style=flat-square)](#features)
 
-[![Download EXE](https://img.shields.io/badge/DOWNLOAD%20EXE%20%7C%20WINDOWS%20x64-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)
+[![Download EXE](https://img.shields.io/badge/DOWNLOAD%20EXE%20%7C%20WINDOWS%20x64-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases)
 
 No separate Python or FFmpeg installation required.
 
-[All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [SHA-256](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.sha256.txt) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
+[All releases](https://github.com/zeter1/zeter-screen-recorder/releases) · [SHA-256](https://github.com/zeter1/zeter-screen-recorder/releases) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
 [Русский](README.md) · **English**
 
@@ -117,7 +117,7 @@ Annotations, cursor highlighting and webcam preview.
 
 Portable build · Python and FFmpeg are included.
 
-1. Download `ZeTer-Screen-Recorder.exe` from the [latest stable release](https://github.com/zeter1/zeter-screen-recorder/releases/latest) (Assets). No separate Python or FFmpeg installation is required.
+1. Download `ZeTer-Screen-Recorder.exe` from the [Releases page](https://github.com/zeter1/zeter-screen-recorder/releases) (Assets of the selected release). No separate Python or FFmpeg installation is required.
 2. Run the EXE from a writable folder. In the screen recording tab, choose a monitor or region, audio sources and output folder.
 3. Check audio levels, then start recording. Use the buttons or hotkeys to pause or stop.
 4. Wait for the video to finish saving. Open the result or find it in Recent recordings.
@@ -129,7 +129,7 @@ A stable release may differ from the current source. Builds marked **Pre-release
 <details>
 <summary>Verify the downloaded EXE's SHA-256</summary>
 
-Download the [checksum file](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.sha256.txt) from the same release. In PowerShell, from the download folder:
+On the [Releases page](https://github.com/zeter1/zeter-screen-recorder/releases), download `ZeTer-Screen-Recorder.sha256.txt` from the same release. In PowerShell, from the download folder:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\ZeTer-Screen-Recorder.exe

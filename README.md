@@ -12,15 +12,15 @@
 
 Портативная программа для Windows: запись экрана со звуком, скриншоты с разметкой и обработка видео в одном приложении.
 
-[![Windows x64](https://img.shields.io/badge/Windows-x64-2563eb?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Portable](https://img.shields.io/badge/Portable-EXE-475569?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Release tag](https://img.shields.io/github/v/release/zeter1/zeter-screen-recorder?label=Release%20tag&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases/latest) [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2563eb?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Portable](https://img.shields.io/badge/Portable-EXE-475569?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Release tag](https://img.shields.io/github/v/release/zeter1/zeter-screen-recorder?label=Release%20tag&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Validate project](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/zeter1/zeter-screen-recorder/actions/workflows/validate.yml)
 
 [![Downloads](https://img.shields.io/github/downloads/zeter1/zeter-screen-recorder/total?label=Asset%20downloads&style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/releases) [![Stars](https://img.shields.io/github/stars/zeter1/zeter-screen-recorder?style=flat-square)](https://github.com/zeter1/zeter-screen-recorder/stargazers) [![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)](#development) [![FFmpeg](https://img.shields.io/badge/FFmpeg-29834a?style=flat-square)](#features)
 
-[![Скачать EXE](https://img.shields.io/badge/%D0%A1%D0%9A%D0%90%D0%A7%D0%90%D0%A2%D0%AC%20EXE%20%7C%20WINDOWS%20x64-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.exe)
+[![Скачать EXE](https://img.shields.io/badge/%D0%A1%D0%9A%D0%90%D0%A7%D0%90%D0%A2%D0%AC%20EXE%20%7C%20WINDOWS%20x64-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zeter1/zeter-screen-recorder/releases)
 
 Без отдельной установки Python и FFmpeg.
 
-[Все релизы](https://github.com/zeter1/zeter-screen-recorder/releases) · [SHA-256](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.sha256.txt) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
+[Все релизы](https://github.com/zeter1/zeter-screen-recorder/releases) · [SHA-256](https://github.com/zeter1/zeter-screen-recorder/releases) · [История изменений](CHANGELOG.md) · [Сообщить об ошибке](https://github.com/zeter1/zeter-screen-recorder/issues/new/choose)
 
 **Русский** · [English](README_EN.md)
 
@@ -117,7 +117,7 @@ NVIDIA NVENC H.264/H.265; CPU x264/x265 без совместимой NVIDIA.
 
 Переносимая сборка · Python и FFmpeg уже включены.
 
-1. Скачайте `ZeTer-Screen-Recorder.exe` из [последнего стабильного релиза](https://github.com/zeter1/zeter-screen-recorder/releases/latest) (Assets). Устанавливать Python и FFmpeg отдельно не нужно.
+1. Скачайте `ZeTer-Screen-Recorder.exe` на [странице релизов](https://github.com/zeter1/zeter-screen-recorder/releases) (раздел Assets выбранного релиза). Устанавливать Python и FFmpeg отдельно не нужно.
 2. Запустите EXE из доступной для записи папки. На вкладке «Запись экрана» выберите монитор или область, источники звука и папку сохранения.
 3. Нажмите «Проверить звук», затем «Начать запись». Для паузы и завершения используйте кнопки или горячие клавиши.
 4. Дождитесь сохранения видео. Откройте результат или найдите его на вкладке «Последние записи».
@@ -129,7 +129,7 @@ NVIDIA NVENC H.264/H.265; CPU x264/x265 без совместимой NVIDIA.
 <details>
 <summary>Проверить SHA-256 скачанного EXE</summary>
 
-Скачайте также [файл контрольной суммы](https://github.com/zeter1/zeter-screen-recorder/releases/latest/download/ZeTer-Screen-Recorder.sha256.txt) из того же релиза. В PowerShell, в папке скачивания:
+На [странице релизов](https://github.com/zeter1/zeter-screen-recorder/releases) скачайте `ZeTer-Screen-Recorder.sha256.txt` из того же релиза. В PowerShell, в папке скачивания:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\ZeTer-Screen-Recorder.exe
