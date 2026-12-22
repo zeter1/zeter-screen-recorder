@@ -38,7 +38,7 @@ No separate Python or FFmpeg installation required.
 
 *Choose a monitor or region, audio sources and start recording.*
 
-Actual interface of the published v104 release. Newer builds may differ.
+Actual v108 interface, captured in an isolated application instance.
 
 <a id="features"></a>
 
@@ -144,7 +144,7 @@ Compare the calculated hash with the `sha256=` field in the file. A match verifi
 
 ## Application interface
 
-All screenshots are from v104. Click any image to enlarge.
+All screenshots are from v108. Click any image to enlarge.
 
 ### Recent recordings
 
@@ -176,7 +176,7 @@ All screenshots are from v104. Click any image to enlarge.
 | Containers | MP4, MKV, AVI, MOV |
 | Encoders | NVENC H.264/H.265, CPU x264/x265 |
 
-No universal CPU/RAM minimum or resolution limit is claimed without hardware testing. The v104 interface and most internal documentation are in Russian; this guide does not imply English UI localization.
+No universal CPU/RAM minimum or resolution limit is claimed without hardware testing. The interface and most internal documentation are in Russian; this guide does not imply English UI localization.
 
 <a id="hotkeys"></a>
 
