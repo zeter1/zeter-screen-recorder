@@ -64,8 +64,12 @@ class ScreenRecorderProWin11(
         # иначе остановка из плавающей панели могла зависать на winfo/update_idletasks.
         self.gui_thread_ident = threading.get_ident()
         self.root.title(APP_TITLE)
-        self.root.geometry("860x480")
-        self.root.minsize(660, 470)
+        scale = max(1.0, self.root.winfo_fpixels("1i") / 96)
+        width = max(660, self.root.winfo_screenwidth() - 48)
+        height = max(470, self.root.winfo_screenheight() - 115)
+        self.recorder_minimum = min(width, round(660*scale)), min(height, round(470*scale))
+        self.root.minsize(*self.recorder_minimum)
+        self.root.geometry(f"{min(width,round(1000*scale))}x{min(height,round(580*scale))}")
         self.root.configure(bg="#f2f4f8")
 
         self.diagnostic_started_perf = time.perf_counter()
@@ -501,7 +505,9 @@ class ScreenRecorderProWin11(
         self.current_python_loopback_segment = None
         self.current_python_loopback_path = None
 
-        self.setup_styles()
+        from .components import appearance
+        self.appearance_var = tk.StringVar(self.root, self.settings.get("appearance", appearance.THEMES[0]))
+        appearance.activate(self)
         self.create_ui()
         self.bind_setting_traces()
         self.initializing = False

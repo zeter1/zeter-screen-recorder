@@ -58,3 +58,15 @@ The automatic restart worker preserves the primary close or duration-commit erro
 ## v103 - automatic restart result ownership and fallback
 
 Restart result belongs to a one-shot token capturing generation, recording session, result queue and GUI thread. Worker retains primary outcome and publishes token after bounded queue retries return; the queue is a hint, not independent authority. Specialized poll and common GUI pump claim the same token; retirement precedes timer cancellation and identity is rechecked afterward. Old generation/session/queue and non-GUI claims are rejected; true exit retires ownership. No worker Tk calls, protected media/start/close/commit unchanged. A functioning common GUI pump or explicit GUI-thread invocation is required when the specialized scheduler fails; native hangs and total loss of all GUI scheduling without a reachable invocation remain open. Physical devices NOT_VERIFIED.
+
+## v105 — запуск, восстановление и сохранение
+
+Изменение защищённого `recording_session.py` по [ADR 008](../ADR/008_dispatch_contracts_v68.md) необходимо для устранения блокировки Tk при создании процесса и ожидании первых 350 мс. Начало записи, продолжение и восстановление удерживают флаг перехода до ответа рабочего потока. Параметры команды и путь журнала подготавливает GUI. Поток запуска сразу подключает оба читателя. Результат возвращается через очередь и обрабатывается в GUI один раз, с проверкой сессии. Новая проверка отрицательной мутации в [verify_architecture_v68.py](../../tests/verify_architecture_v68.py) отклоняет отключение stderr. Расчёт FPS, битрейта, фильтры, NVENC, параметры времени и код захвата CoreAudio сохранены.
+
+Контроль продвижения кадров применяется к ddagrab и gdigrab. Только подтверждённый разрыв DXGI допускает конечное заполнение последним кадром. При восстановлении контейнера связь исходного видео с WAV, границами разрыва и точкой возобновления сохраняется. Сборка не начинается до подтверждения выхода FFmpeg.
+
+Новая папка сессии создаётся без переиспользования. После публикации без предупреждений фоновая очистка сверяет принадлежность папки, идентификаторы, размеры и время изменения зарегистрированных файлов, а также наличие неизменного результата. Отказ, предупреждение и посторонние файлы исключают небезопасное удаление. При отмене разрешено убрать только пустую папку. Проверки находятся в [verify_capture_v105.py](../../tests/verify_capture_v105.py).
+
+## v106 — независимый старт аудиодорожек
+
+В защищённом модуле [recording_session.py](../../screen_recorder/mixins/recording_session.py) изменён только `start_new_segment`. Он передаёт сегмент в `start_segment_audio` даже при выключенных источниках, чтобы пользователь мог включить звук позже без перезапуска видео. При ошибке запуска завершаются уже открытые источники. Контрольная сумма обновлена для этой границы. [Отрицательная проверка](../../tests/verify_architecture_v68.py) обнаруживает удаление вызова. Видеофильтры и кодировщик не изменялись. Обработка и проверка дорожек описаны в [паспорте звука](audio.md).

@@ -335,10 +335,12 @@ class InstantBufferMixin(CaptureRegionUiMixin, CaptureOverlaysMixin):
             self._preflight_diagnostic("ddagrab_warmup_start", {"command": self.command_to_log_text(command)})
         except Exception as exc:
             gui_dispatch.report_error(self, "ddagrab_warmup_command_log", exc)
-        if self._preflight_should_stop():
-            self._ddagrab_warm_done = False
-            return False
+        self._ddagrab_warming = True
         try:
+            if (self._preflight_should_stop() or getattr(self, "is_starting", False)
+                    or getattr(self, "is_recording", False) or getattr(self, "is_finalizing", False)):
+                self._ddagrab_warm_done = False
+                return False
             result = self.run_managed_process(
                 command,
                 stdout=subprocess.DEVNULL,
@@ -355,6 +357,8 @@ class InstantBufferMixin(CaptureRegionUiMixin, CaptureOverlaysMixin):
                 "error": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
             }, level="WARN")
             return False
+        finally:
+            self._ddagrab_warming = False
         ok = result.returncode == 0
         self._preflight_diagnostic(
             "ddagrab_warmup_finish",
@@ -785,8 +789,49 @@ class InstantBufferMixin(CaptureRegionUiMixin, CaptureOverlaysMixin):
                     except Exception as hide_exc:
                         gui_dispatch.report_error(self, "countdown_withdraw", hide_exc)
 
+    def _sync_trial_timer(self, state):
+        """One session, five active seconds. A paused or obsolete timer cannot stop a later capture."""
+        session = vars(self).get("_trial_session")
+        if not session or session != self.recording_session_id:
+            return
+        started = vars(self).get("_trial_tick")
+        if state != "recording":
+            if started is not None:
+                self._trial_remaining = max(0.0, self._trial_remaining - (time.perf_counter() - started))
+                self._trial_tick = None
+                self.cancel_auto_stop()
+            if state == "ready":
+                self._trial_session = None
+            return
+        if started is not None or not self.is_recording or self.is_finalizing:
+            return
+        self.rec_indicator_var.set("● Проба 5 с")
+        generation = self._auto_stop_generation
+        if not self._auto_stop_delivery_allowed(generation):
+            return
+        self._trial_tick = time.perf_counter()
+        try:
+            self._auto_stop_after_id = self.root.after(
+                max(1, round(1000 * self._trial_remaining)), lambda: self._auto_stop_trigger(generation))
+        except (RuntimeError, tk.TclError, ValueError) as exc:
+            self._trial_session = self._trial_tick = None
+            self.status_var.set("Не удалось запустить таймер пробы. Останавливаю запись.")
+            gui_dispatch.report_error(self, "trial_timer", exc)
+            self.stop_recording()
+
     def schedule_auto_stop(self):
         self.cancel_auto_stop()
+        request_time = vars(self).pop("_trial_start_perf", None)
+        self._trial_session = None
+        # An asynchronous preflight keeps the original click timestamp. A later
+        # ordinary click always has its own timestamp even after a failed trial.
+        if (vars(self).get("_trial_requesting") is True or
+                request_time is not None and request_time is vars(self).get("recording_start_requested_perf")):
+            self._trial_session = self._trial_result_session = self.recording_session_id
+            self._trial_remaining = 5.0
+            self._trial_tick = None
+            self._sync_trial_timer("recording")
+            return
         generation = self._auto_stop_generation
         if self._preflight_should_stop():
             return
@@ -857,6 +902,9 @@ class InstantBufferMixin(CaptureRegionUiMixin, CaptureOverlaysMixin):
             return
         # Consume the scheduled owner before status traces or stop callbacks.
         self._auto_stop_after_id = None
+        # A failed save can restore "recording". It must not re-arm an expired trial.
+        if vars(self).get("_trial_session"):
+            self._trial_session = self._trial_tick = None
         self._deliver_auto_stop(current)
 
     def finish_pending_auto_stop(self):
@@ -870,3 +918,5 @@ class InstantBufferMixin(CaptureRegionUiMixin, CaptureOverlaysMixin):
             return False
         self._pending_auto_stop_generation = None
         return self._deliver_auto_stop(generation)
+
+

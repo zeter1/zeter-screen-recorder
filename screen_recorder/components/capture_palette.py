@@ -119,3 +119,4 @@ def render_tool_option_palettes(canvas, state, toolbar_buttons, color_buttons, s
         size_button_x += size_button_width + size_button_gap
     refresh_color_palette(state.get("hover_color_id"))
     refresh_size_palette(state.get("hover_size"))
+

@@ -607,3 +607,4 @@ class CaptureRegionUiMixin:
                     pass
             gui_dispatch.report_error(self, "select_capture_region", exc)
             finish(status="selector_error", details={"error": repr(exc)})
+

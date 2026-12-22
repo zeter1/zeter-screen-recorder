@@ -1,6 +1,7 @@
 import math
 
 from ..shared import *
+from .recording_session import _SegmentLog
 
 
 class FinalizeMixin:
@@ -248,37 +249,36 @@ class FinalizeMixin:
         details = [self.inspect_recovery_video(path) for path in segs]
         if len({item["signature"] for item in details}) != 1:
             raise RuntimeError("Форматы сегментов различаются; исходники сохранены для отдельного восстановления.")
-        wavs = [path.with_suffix(".system_loopback.wav") for path in segs]
-        if any(wav.with_suffix(".sync.json").exists() and not wav.exists() for wav in wavs):
-            raise RuntimeError("Отсутствует системный WAV, указанный в данных восстановления; исходники сохранены.")
-        plans = [self.load_recovery_loopback_plan(path, wav) if wav.exists() else None
-                 for path, wav in zip(segs, wavs)]
-        needs_audio = any(item["audio"] for item in details) or any(plan is not None for plan in plans)
+        audio_tracks = []
+        for source in segs:
+            tracks = []
+            for suffix in (".system_loopback.wav", ".microphone.wav"):
+                wav = source.with_suffix(suffix)
+                if wav.exists():
+                    tracks.append((wav, self.load_recovery_loopback_plan(source, wav)))
+                elif wav.with_suffix(".sync.json").exists():
+                    raise RuntimeError("Отсутствует WAV, указанный в данных восстановления; исходники сохранены.")
+            audio_tracks.append(tracks)
+        needs_audio = any(item["audio"] for item in details) or any(audio_tracks)
         out_dir = Path(output_folder) if output_folder is not None else resolve_recording_output_folder(self.output_folder.get())
         out_dir.mkdir(parents=True, exist_ok=True)
         # Stage on the destination volume; the recording temp root may be on another drive.
         stage = Path(tempfile.mkdtemp(prefix=".recovery_candidate_", dir=out_dir))
         try:
             prepared = []
-            for index, (source, info, wav, plan) in enumerate(zip(segs, details, wavs, plans)):
+            for index, (source, info, tracks) in enumerate(zip(segs, details, audio_tracks)):
                 output = stage / f"part_{index:04d}.mkv"
                 cmd = [self.ffmpeg_path, "-n", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(source)]
-                if plan is not None:
+                if tracks:
                     from ..components.audio_loopback import WasapiLoopbackWaveRecorder
-                    if not WasapiLoopbackWaveRecorder.inspect_wav_file(wav).get("valid"):
-                        raise RuntimeError("Повреждён системный WAV; исходники сохранены.")
-                    wav_duration = float(self.get_media_duration(wav))
-                    effective = max(0.0, wav_duration - plan["trim_loopback_start_seconds"]) + plan["delay_loopback_start_seconds"]
-                    if abs(effective - info["duration"]) > 1.0:
-                        raise RuntimeError("Системный WAV не покрывает видеосегмент; исходники сохранены.")
-                    cmd += ["-i", str(wav)]
-                    audio_filter = self.build_python_loopback_audio_filter(plan)
-                    if info["audio"]:
-                        graph = (f"[1:a:0]{audio_filter}[sys];"
-                                 "[0:a:0][sys]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95,apad[out]")
-                    else:
-                        graph = f"[1:a:0]{audio_filter},apad[out]"
-                    cmd += ["-filter_complex", graph, "-map", "0:v:0", "-map", "[out]"]
+                    for wav, plan in tracks:
+                        if not WasapiLoopbackWaveRecorder.inspect_wav_file(wav).get("valid"):
+                            raise RuntimeError("Повреждён WAV. Исходники сохранены.")
+                        duration = float(self.get_media_duration(wav))
+                        effective = duration - plan["trim_loopback_start_seconds"] + plan["delay_loopback_start_seconds"]
+                        if duration <= plan["trim_loopback_start_seconds"] or abs(effective - info["duration"]) > 1.0:
+                            raise RuntimeError("WAV не покрывает видеосегмент. Исходники сохранены.")
+                    cmd += self._audio_mux_args(tracks, embedded=info["audio"])
                 elif needs_audio and not info["audio"]:
                     cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0"]
                 else:
@@ -547,6 +547,7 @@ class FinalizeMixin:
             return None
 
     def merge_segments(self):
+        self._validated_video_packets = {}
         valid_segments = []
         invalid_segments = []
         for path in self.segments:
@@ -554,6 +555,7 @@ class FinalizeMixin:
                 self.validate_media_file(path, label="сегмент записи")
                 valid_segments.append(path)
             except Exception as exc:
+                self.remember_recording_artifact(path)
                 repaired = self.try_repair_invalid_segment(path, str(exc))
                 if repaired is not None:
                     # Системный WAV и метаданные синхронизации привязаны к
@@ -561,6 +563,10 @@ class FinalizeMixin:
                     # копию, чтобы системный звук не потерялся молча.
                     old_key = str(Path(path))
                     new_key = str(Path(repaired))
+                    # Время возобновления привязано к исходному пути даже после remux.
+                    recovery = (getattr(self, "capture_recovery_segments", None) or {})
+                    if old_key in recovery:
+                        recovery[new_key] = recovery[old_key]
                     wav = self.python_loopback_audio_segments.pop(old_key, None)
                     if wav is not None:
                         self.python_loopback_audio_segments[new_key] = wav
@@ -630,6 +636,7 @@ class FinalizeMixin:
                 safe_path = str(segment).replace("\\", "/").replace("'", "'\\''")
                 file.write(f"file '{safe_path}'\n")
 
+        self.remember_recording_artifact(list_path)
         ext = self.output_path.suffix.lower().replace(".", "")
         # +genpts на входе concat и -avoid_negative_ts на выходе убирают разрыв
         # PTS на стыке сегментов (каждый сегмент стартует с PTS≈0 — пауза/resume).
@@ -704,7 +711,7 @@ class FinalizeMixin:
             "segments": [str(p) for p in self.segments],
             "timeout_sec": merge_timeout,
         })
-        with open(log_path, "a", encoding="utf-8", errors="ignore") as log:
+        with _SegmentLog(self, log_path) as log:
             log.write("\n\n--- MERGE ---\n")
             log.write(self.command_to_log_text(command) + "\n")
             log.write(f"merge_timeout_sec={merge_timeout}\n")
@@ -713,7 +720,7 @@ class FinalizeMixin:
             process = self.start_managed_process(
                 command,
                 stdout=subprocess.DEVNULL,
-                stderr=log,
+                stderr=log.stream if log.stream is not None else subprocess.DEVNULL,
                 creationflags=self.creation_flags(),
             )
             try:

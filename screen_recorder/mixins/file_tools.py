@@ -442,6 +442,9 @@ class FileToolsMixin:
                 result_menu.entryconfigure(4, state=output_state)
             if self.open_output_folder_button is not None:
                 self.open_output_folder_button.configure(state="normal" if output_exists else "disabled")
+            if "history_more" in vars(self):
+                self._latest_output_exists = output_exists
+                self.update_recent_actions()
             for btn in (self.make_gif_button, self.trim_button):
                 if btn is not None:
                     btn.configure(state="normal" if output_exists else "disabled")

@@ -1,8 +1,42 @@
 import math
+import stat
 
 from ..shared import *
 from ..recording_state import RecordingState
+from .recording_session import _segment_transition
 from ..gui_dispatch import PauseResultEvent, RecordingStopEvent, report_error
+
+
+def _recording_identity(path, *, folder=False):
+    info = path.lstat()
+    regular = stat.S_ISDIR if folder else stat.S_ISREG
+    if (not regular(info.st_mode) or not info.st_ino
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise OSError("Небезопасный путь к временным данным")
+    identity = (info.st_dev, info.st_ino)
+    return identity if folder else identity + (info.st_size, info.st_mtime_ns)
+
+
+def _remove_recording_artifacts(directory, identity, files, published):
+    """Только подтверждённые файлы этой сессии, без обхода содержимого каталога."""
+    parents = tuple(reversed(directory.parents)) + (directory,)
+    def check_directory():
+        current = tuple(_recording_identity(p, folder=True) for p in parents)
+        if current[-1] != identity:
+            raise OSError("Временная папка заменена")
+        return current
+
+    tree = check_directory()
+    for path, stamp in files:
+        if path.parent != directory or (published and path == published[0]) or path.name in ("", ".", ".."):
+            return
+        if check_directory() != tree or _recording_identity(path) != stamp:
+            return
+        if not published or _recording_identity(published[0]) != published[1]:
+            return
+        path.unlink()
+    if check_directory() == tree and not any(directory.iterdir()):
+        directory.rmdir()
 
 
 class _RecordingStopDelivery:
@@ -532,6 +566,7 @@ class RecordingControlMixin:
         except Exception:
             pass
 
+    @_segment_transition
     def resume_recording(self):
         if (vars(self).get("_resume_transition_active", False)
                 or not RecordingState.from_flags(self).can_resume
@@ -583,7 +618,7 @@ class RecordingControlMixin:
             # or change process/segment ownership if it raises.
             error_text = None
             try:
-                self.start_new_segment()
+                yield from (self.start_new_segment() or ())
             except Exception as exc:
                 error_text = str(exc)
                 report_error(self, "resume_recording.start_new_segment", exc)
@@ -914,6 +949,7 @@ class RecordingControlMixin:
             token["allowed"] = True
             return
 
+    @_segment_transition
     def _finish_automatic_segment_restart(self, stop_ok, reason_kind, details, error_text=None):
         if (vars(self).get("_restart_completion_active", False)
                 or not getattr(self, "is_pause_transitioning", False)
@@ -957,7 +993,7 @@ class RecordingControlMixin:
             previous_segment = str(self.segments[-1]) if self.segments else None
             if stop_ok:
                 try:
-                    self.start_new_segment()
+                    yield from (self.start_new_segment() or ())
                     restart_ok = True
                 except Exception as exc:
                     error_text = str(exc)
@@ -1268,6 +1304,9 @@ class RecordingControlMixin:
                 if self.segment_started_at is not None:
                     self.commit_current_segment_duration(segment_perf_end, reason="stop")
 
+            writer = vars(self).get("_failed_start_process")
+            if writer is not None and writer.poll() is None:
+                raise RuntimeError("FFmpeg не завершён. Исходные сегменты оставлены для восстановления.")
             delivery.publish(self, "overlay", ())
 
             candidate = self.prepare_recording_output()
@@ -1297,6 +1336,9 @@ class RecordingControlMixin:
                 requested_wall_seconds=request_to_stop_seconds,
             )
             self.last_video_timing_summary = timing_summary
+            if (timing_summary and "audio_video_timing" in timing_summary
+                    and not timing_summary["audio_video_timing"]):
+                self._check_requested_audio(candidate, {}, present=False)
             if self.should_skip_final_timing_validation(
                 timing_summary,
                 bool(self.get_ffprobe_path()),
@@ -1324,6 +1366,12 @@ class RecordingControlMixin:
                 self.validate_final_timing_summary(timing_summary)
             self.publish_recording_output()
             save_success = True
+            if vars(self).get("_temp_identity") and not self.recording_failure_reason:
+                try:
+                    path = Path(self.output_path)
+                    self._published_recording = (path, _recording_identity(path))
+                except OSError as exc:
+                    report_error(self, "recording_output_identity", exc)
             if timing_summary is not None:
                 timing_summary["path"] = str(self.output_path)
             try:
@@ -1583,9 +1631,17 @@ class RecordingControlMixin:
     def stop_current_segment(self):
         with self.process_lock:
             process = self.process
-            self.process = None
 
+        # Stop sampling now. Writing the video trailer can take up to 30 s.
+        tracks = vars(self).get("live_audio_tracks")
+        for track in (tracks or {}).values():
+            try:
+                track.request_stop()
+            except Exception as exc:
+                report_error(self, "stop_current_segment.audio_signal", exc)
         if process is None:
+            if tracks is not None:
+                self.stop_python_loopback_for_current_segment()
             # После успешного сохранения или при штатном закрытии программы активного
             # FFmpeg-процесса уже нет. Это не проблема записи, поэтому не пишем WARN,
             # чтобы папка «Логи проблем» не пугала ложным предупреждением. WARN
@@ -1701,7 +1757,39 @@ class RecordingControlMixin:
                     self.log_message(f"FFmpeg segment stopped with return code {return_code}; segment will be validated before final merge.")
             except subprocess.TimeoutExpired:
                 self.log_message("FFmpeg segment did not finish after stdin EOF; terminating process tree. Segment will be validated before final merge.")
-                self.terminate_process_tree(process, timeout=2.0, name="ffmpeg_recording_segment")
+                try:
+                    self.terminate_process_tree(process, timeout=2.0, name="ffmpeg_recording_segment")
+                except Exception as exc:
+                    report_error(self, "stop_current_segment.terminate", exc)
+            except OSError as exc:
+                report_error(self, "stop_current_segment.wait", exc)
+
+        # Если terminate исчерпал лимит ожидания, файл всё ещё может меняться.
+        # Сохраняем владельца для повторного Stop/выхода и запрещаем сборку.
+        try:
+            stopped = process.poll() is not None
+        except Exception as exc:
+            stopped = False
+            report_error(self, "stop_current_segment.poll", exc)
+        if not stopped:
+            self._failed_start_process = process
+            self.register_child_process(process)
+            if self.is_finalizing:
+                try:
+                    self.stop_python_loopback_for_current_segment()
+                finally:
+                    if self.log_handle:
+                        self.log_handle.close()
+                        self.log_handle = None
+            raise RuntimeError(
+                "FFmpeg ещё пишет сегмент. Сборка остановлена, исходники сохранены. "
+                "До завершения процесса новая запись недоступна."
+            )
+        with self.process_lock:
+            if self.process is process:
+                self.process = None
+        if vars(self).get("_failed_start_process") is process:
+            self._failed_start_process = None
 
         # stdout progress и stderr имеют собственных читателей. После выхода
         # процесса даём stderr-reader ограниченное время дочитать хвост и
@@ -1757,12 +1845,47 @@ class RecordingControlMixin:
             pass
         return None
 
+    def begin_recording_artifacts(self):
+        self._recording_artifacts = {}
+        self._published_recording = None
+        self._temp_identity = _recording_identity(self.temp_dir, folder=True)
+
+    def remember_recording_artifact(self, path):
+        files = vars(self).get("_recording_artifacts")
+        path = Path(path)
+        if files is not None and path.parent == self.temp_dir:
+            try:
+                files[path] = _recording_identity(path)
+            except OSError as exc:
+                report_error(self, "recording_artifact_identity", exc)
+
     def cleanup_temp_dir(self):
-        try:
-            if self.temp_dir and Path(self.temp_dir).exists():
-                shutil.rmtree(self.temp_dir, ignore_errors=True)
-        except Exception as exc:
-            self.log_exception("cleanup_temp_dir", exc)
+        if (self.is_recording or self.recording_failure_reason or self.process is not None
+                or vars(self).get("_failed_start_process") is not None):
+            return
+        folder = self.temp_dir
+        identity = vars(self).get("_temp_identity")
+        published = vars(self).get("_published_recording")
+        allowed = {TEMP_RECORDINGS_DIR, DATA_DIR / "recording_temp_local"}
+        output = vars(self).get("recording_output_folder_snapshot")
+        if output:
+            allowed.add(Path(output) / ".recording_temp")
+        if (not identity or not folder.is_absolute() or ".." in folder.parts
+                or folder.parent not in allowed or folder.name != self.recording_session_id
+                or not re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-\d{3}", folder.name)):
+            return
+        files = tuple(self._recording_artifacts.items())
+        if not published and (files or self.segments or not self.cancel_start_requested):
+            return
+
+        def cleanup():
+            try:
+                _remove_recording_artifacts(folder, identity, files, published)
+            except OSError as exc:
+                report_error(self, "cleanup_temp_dir", exc)
+
+        self._temp_cleanup_thread = threading.Thread(target=cleanup, name="recording_cleanup", daemon=True)
+        self._temp_cleanup_thread.start()
 
     def validate_media_file(self, path, label="видео"):
         """Проверяет контейнер, все пакеты и декодирование первого кадра.
@@ -1867,6 +1990,12 @@ class RecordingControlMixin:
         if result.returncode != 0 or (result.stderr or "").strip():
             details = (result.stderr or "").strip()
             raise RuntimeError(f"{label}: FFmpeg не смог декодировать видеокадр {path}. {details}")
+        self.remember_recording_artifact(path)
+        counts = vars(self).get("_validated_video_packets")
+        if ffprobe and counts is not None:
+            count = str(video_stream.get("nb_read_packets") or "")
+            if count.isdecimal() and int(count) > 0:
+                counts[path] = int(count)
         self.diagnostic_log("validate_media_file_ok", {
             "label": label,
             "path": path,

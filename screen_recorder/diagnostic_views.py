@@ -128,6 +128,7 @@ def _compact_progress_summary(summary):
         "last_frame_value_seen", "last_out_time_value_seen_seconds",
         "total_dup_frames_across_segments", "total_drop_frames_across_segments",
         "cadence_counter_change_events_count", "possible_progress_stalls_count",
+        "unchanged_frame_intervals", "slower_but_advancing_intervals",
         "speed_below_0_95_count", "fps_below_90_percent_of_target_count",
     )
     return {key: summary.get(key) for key in keys if key in summary}

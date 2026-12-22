@@ -1,4 +1,5 @@
 from ..shared import *
+from .. import background_jobs
 from ..gui_dispatch import report_error
 
 
@@ -179,6 +180,7 @@ class LifecycleMixin:
             self.cancel_media_jobs()
         except Exception as exc:
             report_error(self, "exit_app.cancel_media_jobs", exc)
+        background_jobs.cancel(self, "_settings_space_job", "_settings_space_busy")
         try:
             self.cancel_recent_scan()
         except Exception as exc:
@@ -196,7 +198,8 @@ class LifecycleMixin:
         except Exception:
             pass
 
-        for job_name in ("save_job", "hotkey_job", "meter_restart_job", "startup_ui_job", "tray_setup_job"):
+        for job_name in ("save_job", "hotkey_job", "meter_restart_job", "startup_ui_job", "tray_setup_job",
+                         "settings_overview_refresh_job", "disk_refresh_id", "_resize_job"):
             try:
                 job = getattr(self, job_name, None)
                 if job:
@@ -249,12 +252,11 @@ class LifecycleMixin:
         # До этого места доходим только после безопасного завершения записи и
         # финальной сборки. Проверка ниже остаётся страховкой от несогласованного
         # состояния старой/аварийной сессии.
+        active_process = None
         try:
             with self.process_lock:
-                has_active_recording_process = self.process is not None
-            if has_active_recording_process:
-                self.stop_current_segment()
-            else:
+                active_process = self.process
+            if active_process is None:
                 self.diagnostic_log("exit_app_no_active_recording_process", {
                     "is_recording": self.is_recording,
                     "is_paused": self.is_paused,
@@ -271,7 +273,12 @@ class LifecycleMixin:
 
         def cleanup_worker():
             try:
-                for name in ("screenshot_prepare_thread", "screenshot_thread"):
+                if active_process is not None and active_process is not vars(self).get("_failed_start_process"):
+                    try:
+                        self.stop_current_segment()
+                    except Exception as exc:
+                        report_error(self, "exit_app.stop_remaining_segment", exc)
+                for name in ("screenshot_prepare_thread", "screenshot_thread", "_temp_cleanup_thread"):
                     try:
                         worker = getattr(self, name, None)
                         if worker is not None and worker.is_alive():

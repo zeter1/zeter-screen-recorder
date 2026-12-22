@@ -629,12 +629,18 @@ def build_automatic_smoothness_verdict(
         warnings.append(f"FFmpeg сообщил dup={dup_count}, drop={drop_count}; проверить моменты изменений счётчиков.")
 
     stall_count = int((progress_summary or {}).get("possible_progress_stalls_count") or 0)
-    if stall_count > 0:
-        warnings.append(f"FFmpeg progress содержит {stall_count} возможных остановок медиатаймлайна.")
-    elif (progress_summary or {}).get("possible_progress_stalls_count") is not None:
-        positives.append("FFmpeg progress не показал остановок медиатаймлайна.")
-    else:
+    advancing = int((progress_summary or {}).get("slower_but_advancing_intervals") or 0)
+    if advancing:
+        observations.append(
+            f"На {advancing} интервалах FFmpeg замедлялся, но счётчик кадров рос. "
+            "Потерю кадров по этим замерам установить нельзя."
+        )
+    if stall_count > advancing:
+        warnings.append(f"Интервалов без подтверждённого продвижения видео — {stall_count - advancing}.")
+    elif (progress_summary or {}).get("possible_progress_stalls_count") is None:
         observations.append("Нет данных FFmpeg progress для проверки остановок медиатаймлайна.")
+    elif not stall_count:
+        positives.append("FFmpeg progress не показал остановок медиатаймлайна.")
 
     steady_min = (progress_summary or {}).get("steady_speed_min_after_3s")
     steady_median = (progress_summary or {}).get("steady_speed_median_after_3s")

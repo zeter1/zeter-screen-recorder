@@ -344,3 +344,4 @@ class CaptureOverlaysMixin:
                 self._keys_overlay_label = None
         except Exception:
             pass
+

@@ -119,3 +119,5 @@ def classify_visual_motion_window(update_indexes, transition_count, fps):
         "strong_continuous_motion_context": classification == "continuous_motion",
         "requires_technical_correlation_for_recording_fault": classification != "continuous_motion",
     }
+
+

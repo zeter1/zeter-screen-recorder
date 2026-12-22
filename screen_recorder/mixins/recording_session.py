@@ -1,9 +1,123 @@
+from functools import partial, wraps
+
 from ..shared import *
+from ..gui_dispatch import report_error
 from ..recording_state import RecordingState
 from ..settings_model import freeze_recording_settings
 
 
+class _SegmentLog:
+    """Необязательный текстовый журнал. При отказе отключаем только этот файл."""
+    def __init__(self, owner, path):
+        self.owner = owner
+        self.stream = None
+        try:
+            self.stream = open(path, "a", encoding="utf-8", errors="ignore")
+        except (OSError, ValueError) as exc:
+            report_error(owner, "segment_log.open", exc)
+
+    def write(self, text):
+        if self.stream is not None:
+            try:
+                self.stream.write(text)
+            except (OSError, ValueError) as exc:
+                self.close()
+                report_error(self.owner, "segment_log.write", exc)
+
+    def flush(self):
+        if self.stream is not None:
+            try:
+                self.stream.flush()
+            except (OSError, ValueError) as exc:
+                self.close()
+                report_error(self.owner, "segment_log.flush", exc)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+
+    def fileno(self):
+        if self.stream is None:
+            raise OSError("Журнал недоступен")
+        return self.stream.fileno()
+
+    def close(self):
+        stream, self.stream = self.stream, None
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError as exc:
+                report_error(self.owner, "segment_log.close", exc)
+
+
+def _segment_transition(method):
+    """GUI владеет шагами перехода, поток исполняет только явно выделенную работу."""
+    @wraps(method)
+    def begin(self, *args, **kwargs):
+        if vars(self).get("_segment_launch") is not None:
+            return
+        steps = method(self, *args, **kwargs)
+
+        def advance(error=None):
+            try:
+                work = next(steps) if error is None else steps.throw(error)
+            except StopIteration:
+                return
+            results = queue.Queue(maxsize=1)
+            session = self.recording_session_id
+            token = (session, results, advance)
+            self._segment_launch = token
+            # При исключении из Thread.start после фактического входа только
+            # один из участников может забрать право на запуск.
+            ticket = queue.SimpleQueue()
+            ticket.put(True)
+
+            def worker():
+                try:
+                    ticket.get_nowait()
+                except queue.Empty:
+                    return
+                failure = RuntimeError("Поток запуска прерван")
+                try:
+                    work()
+                    failure = None
+                except Exception as exc:
+                    failure = exc
+                finally:
+                    results.put_nowait(failure)
+
+            try:
+                threading.Thread(target=worker, name="recording_start", daemon=True).start()
+            except Exception as exc:
+                try:
+                    ticket.get_nowait()
+                except queue.Empty:
+                    return
+                self._segment_launch = None
+                advance(exc)
+
+        advance()
+    return begin
+
+
 class RecordingSessionMixin:
+    def _deliver_segment_launch(self):
+        """Единственный получатель из уже работающего GUI-цикла."""
+        token = vars(self).get("_segment_launch")
+        if token is None or threading.get_ident() != self.gui_thread_ident:
+            return
+        session, results, resume = token
+        try:
+            error = results.get_nowait()
+        except queue.Empty:
+            return
+        self._segment_launch = None
+        if session == self.recording_session_id and self.running and not self._exiting:
+            resume(error)
+
+    @_segment_transition
     def start_recording(self, _preflight_ready=False):
         if (not RecordingState.from_flags(self).can_start
                 or getattr(self, "capture_selection_active", False) is True
@@ -14,6 +128,21 @@ class RecordingSessionMixin:
                 "is_starting": getattr(self, "is_starting", False),
             }, level="WARN")
             return
+
+        previous = vars(self).get("_failed_start_process")
+        if previous is not None:
+            try:
+                still_running = previous.poll() is None
+            except OSError as exc:
+                report_error(self, "start_recording.previous_process", exc)
+                still_running = True
+            if still_running:
+                self.status_var.set("Нельзя начать запись, пока предыдущий FFmpeg ещё работает.")
+                return
+            self.unregister_child_process(previous)
+            if self.process is previous:
+                self.process = None
+            self._failed_start_process = None
 
         if getattr(self, "capture_source", None) == "area" and not self._pending_region:
             self.select_recording_area()
@@ -66,7 +195,7 @@ class RecordingSessionMixin:
             try:
                 self.start_button.configure(state="disabled")
                 self.set_pause_button("disabled", "⏸ Пауза")
-                self.stop_button.configure(state="disabled")
+                self.stop_button.configure(state="normal")
                 self.status_var.set("Запускаю запись...")
                 self.rec_indicator_var.set("Запуск")
                 self.set_settings_window_enabled(False)
@@ -173,7 +302,24 @@ class RecordingSessionMixin:
                 TEMP_RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
             except Exception:
                 pass
-            self.create_recording_problem_log_folder()
+            self._pending_environment_probe = None
+            try:
+                self.create_recording_problem_log_folder()
+            except OSError as exc:
+                report_error(self, "recording_session_log", exc)
+            if self._pending_environment_probe is not None:
+                probe, self._pending_environment_probe = self._pending_environment_probe, None
+                try:
+                    yield probe
+                except Exception as exc:
+                    report_error(self, "recording_environment", exc)
+                if self.cancel_start_requested or self._stop_after_start_requested:
+                    self.start_button.configure(state="normal")
+                    self.stop_button.configure(state="disabled")
+                    self.status_var.set("Запуск записи отменён.")
+                    self.close_recording_problem_log_session(
+                        recording_session_id=self.recording_session_id, reason="start_cancelled")
+                    return
             self.diagnostic_log("recording_session_created", {
                 "recording_session_id": self.recording_session_id,
                 "settings": self.collect_settings_snapshot(),
@@ -183,7 +329,15 @@ class RecordingSessionMixin:
             })
             temp_root = self.get_recording_temp_root()
             self.temp_dir = temp_root / self.recording_session_id
-            self.temp_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                self.temp_dir.mkdir(parents=True, exist_ok=False)
+                self.begin_recording_artifacts()
+            except OSError as exc:
+                report_error(self, "create_recording_temp_dir", exc)
+                self.start_button.configure(state="normal")
+                self.stop_button.configure(state="disabled")
+                messagebox.showerror("Ошибка запуска", "Не удалось создать временную папку записи.")
+                return
             self.segments = []
             self.python_loopback_audio_segments = {}
             self.python_loopback_sync_metadata = {}
@@ -251,7 +405,8 @@ class RecordingSessionMixin:
                 self.recording_output_folder_snapshot = str(resolve_recording_output_folder(self.output_folder.get()))
             except Exception:
                 self.recording_output_folder_snapshot = None
-            self._last_gpu_sample_perf = 0.0
+            self._last_gpu_sample_perf = time.perf_counter()
+            self._reported_loopback_error = None
             self.write_ai_problem_summary(outcome="Запись подготовлена; ожидается первый кадр FFmpeg.")
             self.output_path = None
             self.pending_output_path = None
@@ -286,7 +441,7 @@ class RecordingSessionMixin:
             self.refresh_recording_cursor_cache()
             self.start_cursor_highlight_overlay()
             try:
-                self.start_new_segment()
+                yield from (self.start_new_segment() or ())
             except Exception as exc:
                 self.stop_cursor_highlight_overlay()
                 self.log_exception("start_recording", exc)
@@ -353,6 +508,10 @@ class RecordingSessionMixin:
             self.is_starting = False
             if not self.is_recording and not self.is_finalizing and not self.cancel_start_requested:
                 self._pending_region = chosen_region
+                try:
+                    self.stop_button.configure(state="disabled")
+                except Exception as exc:
+                    report_error(self, "start_recording.stop_button", exc)
                 self.set_settings_window_enabled(True)
                 self.set_rec_state("ready")
                 self.restore_recorder_after_capture()
@@ -393,7 +552,8 @@ class RecordingSessionMixin:
             return
         preflight = getattr(self, "_preflight_thread", None)
         if (preflight is not None and preflight.is_alive()
-                and time.perf_counter() < self._recording_preflight_deadline):
+                and (time.perf_counter() < self._recording_preflight_deadline
+                     or getattr(self, "_ddagrab_warming", False))):
             self._recording_preflight_job = self.root.after(
                 25, lambda: self.poll_recording_preflight(request))
             return
@@ -418,8 +578,9 @@ class RecordingSessionMixin:
                 pass
         segment_path = self.temp_dir / f"segment_{self.segment_index:04d}.{segment_ext}"
 
+        self.current_ffmpeg_stderr_tail = ""
         log_path = self.get_current_recording_log_path()
-        self.log_handle = open(log_path, "a", encoding="utf-8", errors="ignore")
+        self.log_handle = _SegmentLog(self, log_path)
         self.problem_log_event("new_segment_log_opened", {"segment_index": self.segment_index, "segment_path": segment_path, "log_path": log_path})
         self.log_handle.write("\n\n--- NEW SEGMENT ---\n")
         self.log_handle.write(f"time={datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -456,9 +617,10 @@ class RecordingSessionMixin:
             )
             self.log_handle.flush()
 
-            if self.should_capture_system_audio_with_python_loopback():
-                self.start_python_loopback_for_segment(segment_path)
-                python_loopback_started = True
+            # Open only selected devices. Each track can subsequently be gated
+            # or started without interrupting the video producer.
+            python_loopback_started = True
+            self.start_segment_audio(segment_path)
 
             if capture_backend == "dxcam":
                 try:
@@ -476,7 +638,7 @@ class RecordingSessionMixin:
                     except Exception:
                         pass
                     try:
-                        self.launch_checked_ffmpeg_segment(segment_path, fallback_backend)
+                        yield self._segment_launch_task(segment_path, fallback_backend)
                     except Exception as fb_exc:
                         # Переходим на GDI только если stderr доказывает сбой
                         # именно Desktop Duplication. Ошибки CLI/NVENC должны
@@ -493,7 +655,7 @@ class RecordingSessionMixin:
                                     segment_path.unlink()
                             except Exception:
                                 pass
-                            self.launch_checked_ffmpeg_segment(segment_path, "gdigrab")
+                            yield self._segment_launch_task(segment_path, "gdigrab")
                         else:
                             raise
                     return
@@ -503,7 +665,7 @@ class RecordingSessionMixin:
             self.stop_instant_dxcam_buffer(release_camera=True)
 
             try:
-                self.launch_checked_ffmpeg_segment(segment_path, capture_backend)
+                yield self._segment_launch_task(segment_path, capture_backend)
             except RuntimeError as exc:
                 stderr_tail = getattr(self, "current_ffmpeg_stderr_tail", "")
                 if (
@@ -520,7 +682,7 @@ class RecordingSessionMixin:
                             segment_path.unlink()
                     except Exception:
                         pass
-                    self.launch_checked_ffmpeg_segment(segment_path, "gdigrab")
+                    yield self._segment_launch_task(segment_path, "gdigrab")
                 else:
                     self.diagnostic_log(
                         "ffmpeg_start_failure_no_capture_fallback",
@@ -549,12 +711,21 @@ class RecordingSessionMixin:
                 self.log_handle = None
             raise
 
-    def launch_checked_ffmpeg_segment(self, segment_path, capture_backend):
+    def _segment_launch_task(self, segment_path, capture_backend):
+        # Команда использует Tk-переменные. Собираем её до передачи работы.
+        command = self.build_ffmpeg_command(segment_path, capture_backend=capture_backend)
+        return partial(self.launch_checked_ffmpeg_segment, segment_path, capture_backend,
+                       command=command, log_path=self.get_current_recording_log_path())
+
+    def launch_checked_ffmpeg_segment(self, segment_path, capture_backend, *, command=None, log_path=None):
         failed_process = getattr(self, "_failed_start_process", None)
         if failed_process is not None and failed_process.poll() is None:
             raise OSError("Предыдущий FFmpeg ещё работает после ошибки запуска; новый захват заблокирован.")
         self._failed_start_process = None
-        command = self.build_ffmpeg_command(segment_path, capture_backend=capture_backend)
+        if command is None:
+            command = self.build_ffmpeg_command(segment_path, capture_backend=capture_backend)
+        if log_path is None:
+            log_path = self.get_current_recording_log_path()
         try:
             click_perf = self.recording_start_requested_perf or time.perf_counter()
             self.log_handle.write(f"start_delay_before_ffmpeg={time.perf_counter() - click_perf:.3f}\n")
@@ -601,7 +772,7 @@ class RecordingSessionMixin:
             self.current_ffmpeg_stderr_tail = ""
             self.start_ffmpeg_stderr_reader(
                 process,
-                log_path=self.get_current_recording_log_path(),
+                log_path=log_path,
                 segment_path=segment_path,
                 capture_backend=capture_backend,
                 process_generation=process_generation,
@@ -613,19 +784,9 @@ class RecordingSessionMixin:
                 process_launch_perf=process_launch_perf,
             )
 
-            # Если команда неправильная, FFmpeg падает сразу. Ждём короткое окно,
-            # но НЕ морозим GUI: качаем только перерисовку Tk и выходим раньше,
-            # если процесс уже упал. Кнопки на старте уже disabled, повторного
-            # клика не будет.
-            # ВАЖНО: не root.update() — реентрантный update() внутри обработчика
-            # кнопки повторно обрабатывает клики/таймеры и создавал вложенные
-            # срабатывания и «неживые» кнопки. update_idletasks() достаточно.
+            # Проверка раннего завершения выполняется вне Tk, оба PIPE уже читаются.
             deadline = time.perf_counter() + 0.35
             while time.perf_counter() < deadline and process.poll() is None:
-                try:
-                    self.root.update_idletasks()
-                except Exception:
-                    pass
                 time.sleep(0.02)
             if process.poll() is not None:
                 code = process.returncode

@@ -879,6 +879,12 @@ class ScreenshotsHotkeysMixin:
                     gui_dispatch.report_error(self, "pause_delivery.fallback", exc)
             if self.running and not getattr(self, "_exiting", False):
                 try:
+                    if vars(self).get("_segment_launch") is not None:
+                        self._deliver_segment_launch()
+                except Exception as exc:
+                    gui_dispatch.report_error(self, "segment_launch.delivery", exc)
+            if self.running and not getattr(self, "_exiting", False):
+                try:
                     if vars(self).get("_restart_delivery") is not None:
                         self._deliver_restart_fallback()
                 except Exception as exc:
@@ -1060,7 +1066,7 @@ class ScreenshotsHotkeysMixin:
                 "windows_error": windows_error,
             })
             ready_event.set()
-            hotkey_lifecycle.diagnostic(self,
+            hotkey_lifecycle.diagnostic(self, 
                 "native_screenshot_hotkey_ready" if registered else "native_screenshot_hotkey_failed",
                 {
                     "source": source,

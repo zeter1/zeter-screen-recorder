@@ -3,7 +3,7 @@
   "baseline": "2026-12-01-fault-paths-v67",
   "protected_ast_sha256": {
     "screen_recorder/mixins/capture_commands.py": "a1b72a4651b559286d05086959bc655a2d065a03c28a2d45ed0712d6a7a58c00",
-    "screen_recorder/mixins/recording_session.py": "c426d2d74aa01c95b373fccc672c98d6229d4a7b5c117d75a41b8da0d3059d52",
+    "screen_recorder/mixins/recording_session.py": "2951c4d81a62dd9a7ecfcfb20c2ac40a17a5c870839554326dc2b5d0d5a59124",
     "screen_recorder/mixins/timing.py": "360eed05047a16dd8f2b668c00d4929718b1f82602e3764537df1f81d539c116",
     "screen_recorder/components/audio_loopback.py": "e535608325cf1eaadecb3b2d77da4df75dcd5a7d222161b94596e132ab67a6dc"
   },

@@ -1,6 +1,7 @@
 from ..shared import *
 from ..settings_model import AppSettings, NUMERIC_SETTINGS, parse_setting_number, normalize_setting_bool
 from .problem_logs import ProblemLogsMixin
+from ..components.appearance import THEMES
 from .finalize import FinalizeMixin
 
 
@@ -13,6 +14,7 @@ def build_default_settings(*, resolve_folder=True) -> AppSettings:
     return {
         "output_folder": default_recording_output_folder() if resolve_folder else "",
         "format": "mkv",
+        "appearance": THEMES[0],
         "fps": "60",
         "auto_adjust_fps": False,
         "video_bitrate": "16",
@@ -47,7 +49,7 @@ def build_default_settings(*, resolve_folder=True) -> AppSettings:
 # Какие ключи настроек сбрасывает каждая вкладка. Ключ — имя переменной
 # Tkinter без суффикса «_var».
 SETTINGS_TAB_VARS = {
-    "overview": ("fps", "video_bitrate", "encoder", "auto_adjust_fps"),
+    "overview": ("appearance", "fps", "video_bitrate", "encoder", "auto_adjust_fps"),
     "file": ("output_folder", "format"),
     "video": (
         "fps", "auto_adjust_fps", "video_bitrate", "capture_method", "encoder",
@@ -133,6 +135,8 @@ class SettingsMixin:
         if not isinstance(data, dict):
             raise ValueError("Корень settings.json должен быть объектом JSON")
         data = dict(data)
+        if "appearance" in data and data["appearance"] not in THEMES:
+            data["appearance"] = THEMES[0]
         normalized_keys = []
         for key in ("mic_volume", "system_volume"):
             if key not in data:
@@ -339,6 +343,8 @@ class SettingsMixin:
             "problem_logs_keep_successful": bool(self.problem_logs_keep_successful_var.get()),
         }
         raw_settings = self.settings if isinstance(getattr(self, "settings", None), dict) else {}
+        if "appearance_var" in vars(self):
+            data["appearance"] = self.appearance_var.get()
         data.update({
             "screenshot_draw_color": normalize_screenshot_annotation_color(
                 raw_settings.get("screenshot_draw_color"),
@@ -474,6 +480,9 @@ class SettingsMixin:
         self.save_job = self.root.after(400, self.save_settings)
 
     def bind_setting_traces(self):
+        if "appearance_var" in vars(self):
+            self.appearance_var.trace_add("write", self.change_appearance)
+            self.appearance_var.trace_add("write", self.schedule_save_settings)
         general_vars = [
             self.output_folder,
             self.format_var,

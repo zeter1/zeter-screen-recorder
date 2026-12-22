@@ -1,6 +1,8 @@
 from textwrap import fill
 
 from ..shared import *
+from ..components import appearance
+from .. import background_jobs
 from .settings import parse_setting_number
 from ..components.recorder_theme import (
     BLUE,
@@ -177,6 +179,7 @@ class SettingsUiMixin:
         layout.bind("<Configure>", self.layout_settings_summary)
         self.layout_settings_summary()
         self.build_settings_tab(str(self.settings_overview_tab))
+        appearance.paint_native(page, self.root.dark_ui)
         self.refresh_settings_overview()
 
     def select_settings_tab(self, key):
@@ -424,7 +427,7 @@ class SettingsUiMixin:
             if key == "standard" and tab_key == "video":
                 self.register_settings_search_item(
                     "Профили качества", "video", button,
-                    "профиль частота кадров fps битрейт видео кодирование кодек кодер nvenc h265 x264 мбит",
+                    "профиль частота кадров fps битрейт видео кодирование кодек кодер nvenc h265 x264 мбит игры уроки презентации",
                     target="profiles",
                 )
         last_columns = None
@@ -706,6 +709,8 @@ class SettingsUiMixin:
 
     def _apply_settings_overview_refresh(self):
         self.settings_overview_refresh_job = None
+        if not self.settings_page_visible or self._exiting:
+            return
         self.refresh_settings_overview()
         self.refresh_settings_file_info()
 
@@ -717,6 +722,8 @@ class SettingsUiMixin:
         self.video_bitrate_var.set(preset["bitrate"])
         self.encoder_var.set(preset["encoder"])
         self.auto_adjust_fps_var.set(False)
+        if "notice" in vars(self):
+            self.notice.show(f"{self.profile_title(key)} · {preset['summary']}")
         self.status_var.set(f"Профиль «{preset['title']}» применён: {preset['summary']}.")
 
     def refresh_settings_overview(self, *_args):
@@ -756,11 +763,11 @@ class SettingsUiMixin:
         mbps = normalize_video_bitrate_mbps(self.video_bitrate_var.get())
         mb_per_min = estimate_recording_mb_per_minute(mbps)
         folder = resolve_recording_output_folder(self.output_folder.get())
-        free = format_free_disk_summary(folder)
+        self._request_settings_space(folder)
         size_text = f"≈ {mb_per_min:.0f} МБ/мин" if mb_per_min else "Размер неизвестен"
         fmt = self.format_var.get().upper()
         simple_video = f"{fmt} · {fps} FPS" if not self.auto_adjust_fps_var.get() else f"{fmt} · FPS авто"
-        folder_name = Path(folder).name or folder
+        folder_name = Path(folder).name or str(folder)
         if len(folder_name) > 60:
             folder_name = folder_name[:59] + "…"
         font = ("Segoe UI", 10, "bold")
@@ -775,11 +782,12 @@ class SettingsUiMixin:
             "audio": f"Звук\n{audio_text}",
             "folder": f"Папка\n{folder_name}",
             "size": size_text,
-            "free": f"{free[0].upper()}{free[1:]}" if free else "Свободное место неизвестно",
             "compact": f"Сводка записи  ·  {simple_video}    "
                        f"{'⌃' if self.settings_summary_expanded else '⌄'}",
         }.items():
-            self.settings_summary_values[key].set(value)
+            variable = self.settings_summary_values[key]
+            if variable.get() != value:
+                variable.set(value)
         current = (
             self.fps_var.get().strip(),
             str(mbps),
@@ -805,6 +813,49 @@ class SettingsUiMixin:
         for label_var, key_var in getattr(self, "settings_hotkey_values", ()):
             label_var.set(self.format_hotkey_label(key_var.get()).replace("+", " + "))
 
+    def _request_settings_space(self, folder):
+        """Один запрос на обе вкладки. При смене папки показываем только новый ответ."""
+        slot, flag = "_settings_space_job", "_settings_space_busy"
+        if vars(self).get("_settings_space_folder") != folder:
+            self._settings_space_folder = folder
+            self._show_settings_space(None, pending=True)
+        if background_jobs.busy(self, slot, flag):
+            return
+
+        def deliver(free, error):
+            current = resolve_recording_output_folder(self.output_folder.get())
+            if current != folder:
+                self._request_settings_space(current)
+                return
+            self._show_settings_space(free if error is None else None)
+
+        background_jobs.start(
+            self, slot, flag, name="settings_disk_space", prepare=lambda: None,
+            worker=lambda job: shutil.disk_usage(str(folder)).free, deliver=deliver,
+            failed=lambda error: self._show_settings_space(None),
+            release_before_delivery=True,
+        )
+
+    def _show_settings_space(self, free_bytes, pending=False):
+        text = "Проверяю свободное место…" if pending else "Свободное место неизвестно"
+        if free_bytes is not None:
+            summary_text = format_free_disk_bytes(free_bytes)
+            text = summary_text[0].upper() + summary_text[1:]
+        if "destination_label" in vars(self):
+            self.free_caption = text
+            self.destination_label.show(self.output_summary.get(), text+" · Изменить папку")
+        summary = getattr(self, "settings_summary_values", {}).get("free")
+        if summary is not None and summary.get() != text:
+            summary.set(text)
+        label = getattr(self, "file_free_space_label", None)
+        if label is not None and label.winfo_exists():
+            rate = estimate_recording_mb_per_minute(normalize_video_bitrate_mbps(self.video_bitrate_var.get()))
+            if free_bytes is not None and rate:
+                hours = free_bytes / (rate * 1024 * 1024) / 60.0
+                text += f" — хватит примерно на {hours:.0f} ч"
+            if label.cget("text") != text:
+                label.configure(text=text)
+
     def refresh_settings_file_info(self, *_args):
         label = getattr(self, "file_free_space_label", None)
         name_var = getattr(self, "file_name_preview_var", None)
@@ -814,20 +865,8 @@ class SettingsUiMixin:
             folder = resolve_recording_output_folder(self.output_folder.get())
         except Exception:
             return
-        mbps = normalize_video_bitrate_mbps(self.video_bitrate_var.get())
-        mb_per_min = estimate_recording_mb_per_minute(mbps)
-        free = format_free_disk_summary(folder)
-        if free:
-            if mb_per_min is not None and mb_per_min > 0:
-                try:
-                    free_bytes = shutil.disk_usage(str(folder)).free
-                    hours = free_bytes / (mb_per_min * 1024 * 1024) / 60.0
-                    free = f"{free} — хватит примерно на {hours:.0f} ч"
-                except Exception:
-                    pass
+        self._request_settings_space(folder)
         try:
-            if label is not None and label.winfo_exists():
-                label.configure(text=f"{free[0].upper()}{free[1:]}" if free else "Свободное место неизвестно")
             if name_var is not None:
                 fmt = normalize_output_format(self.format_var.get())
                 name_var.set(f"Запись экрана [дата и время сохранения].{fmt}")
@@ -841,6 +880,7 @@ class SettingsUiMixin:
         tab, build = pending
         build(self.create_scrollable_settings_tab(tab))
         self.settings_tab_builders.pop(selected)
+        appearance.paint_native(tab, self.root.dark_ui)
         if self.is_starting or self.is_recording or self.is_finalizing:
             self.set_settings_window_enabled(False)
 
@@ -1257,6 +1297,13 @@ class SettingsUiMixin:
         profile = self.settings_card(tab, "Профиль записи")
         self.build_settings_presets(profile, "overview")
 
+        theme_card = self.settings_card(tab)
+        row = self.settings_field_row(theme_card, "Оформление", rule=False)
+        self.appearance_combo = ttk.Combobox(row, textvariable=self.appearance_var, values=appearance.THEMES,
+                                              width=16, state="readonly", style="Settings.TCombobox")
+        self.appearance_combo.grid(row=0, column=1, sticky="e")
+        self.register_settings_search_item("Оформление", "overview", self.appearance_combo,
+                                           "тема светлая тёмная темная системная Windows")
         hotkeys = self.settings_card(tab)
         header = ttk.Frame(hotkeys, style="ScreenWhite.TFrame")
         header.pack(fill="x", pady=(0, 6))
@@ -1298,7 +1345,7 @@ class SettingsUiMixin:
         for tab_key, (button, indicator) in self.settings_tab_buttons.items():
             active = tab_key == key
             button.configure(style=self.settings_tab_style(active))
-            indicator.configure(bg=BLUE if active else WINDOW)
+            indicator.configure(bg=appearance.color(self.root, BLUE if active else WINDOW))
         self.build_settings_tab(selected)
         if selected == str(self.settings_audio_tab):
             self.refresh_audio_devices(silent=True)
@@ -1409,12 +1456,23 @@ class SettingsUiMixin:
                     banner.pack(fill="x", before=self.settings_layout, pady=(6, 0))
         except Exception:
             pass
+        if enabled and "disk_refresh_id" in vars(self):
+            self.queue_disk_refresh()
+        if not enabled and "posters" in vars(self):
+            self.posters.cancel()
+            self.notice.cancel()
         state = "normal" if enabled else "disabled"
         combo_state = "readonly" if enabled else "disabled"
         for widget in getattr(self, "setup_controls", ()):
             widget.configure(state=state)
-        for combo in getattr(self, "main_audio_combos", {}).values():
-            combo.configure(state=combo_state)
+        for name, combo in getattr(self, "main_audio_combos", {}).items():
+            active = vars(self).get("main_audio_toggles", {}).get(name)
+            combo.configure(state=combo_state if active is None or active.get() else "disabled")
+        if "trial_button" in vars(self):
+            self.update_recorder_controls()
+        if self.is_recording and not self.is_finalizing:
+            for switch in getattr(self, "main_audio_switches", {}).values():
+                switch.configure(state="normal")
 
         def walk(widget):
             try:
@@ -1456,3 +1514,4 @@ class SettingsUiMixin:
                 walk(page)
         except Exception:
             pass
+

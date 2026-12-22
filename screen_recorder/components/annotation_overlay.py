@@ -1,5 +1,7 @@
 from ..shared import *
 from ..gui_dispatch import AnnotationEscapeEvent, report_error
+from .dashboard import LevelMeter
+from . import appearance
 from .recorder_theme import BLUE, BLUE_SOFT, BORDER, GREEN, MUTED, PAPER, RED, TEXT, round_floating_window
 
 
@@ -500,16 +502,21 @@ class AnnotationOverlay:
         frame.bind("<B1-Motion>", self.drag_controls)
         frame.bind("<ButtonRelease-1>", self.end_drag_controls)
 
+        status = ttk.Frame(frame, style="ScreenWhite.TFrame")
+        status.pack(side="left", padx=(5, 14))
+        # При смене статуса trace срабатывает до пересчёта ширины текста в Tk.
+        # После изменения рамки оставляем место кнопке паузы и её полной подписи.
+        status.bind("<Configure>", lambda _event: self.place_toolbar_near_bubble())
         self.status_label = tk.Label(
-            frame, textvariable=self.app.rec_indicator_var, bg=PAPER, fg=TEXT,
-            font=("Segoe UI", 9, "bold"),
+            status, textvariable=self.app.rec_indicator_var, bg=PAPER, fg=TEXT,
+            font=("Segoe UI", 9, "bold"), anchor="w",
         )
-        self.status_label.pack(side="left", padx=(0, 6))
+        self.status_label.pack(anchor="w")
         title = tk.Label(
-            frame, textvariable=self.app.timer_var, bg=PAPER, fg=TEXT,
-            font=("Consolas", 11, "bold"), cursor="fleur",
+            status, textvariable=self.app.timer_var, bg=PAPER, fg=TEXT,
+            font=("Consolas", 12, "bold"), cursor="fleur",
         )
-        title.pack(side="left", padx=(0, 7))
+        title.pack(anchor="w")
         self.timer_label = title
         if not getattr(self, "_status_trace_installed", False):
             # «Готово к записи» в покое не показываем: на панели это лишний шум.
@@ -528,14 +535,17 @@ class AnnotationOverlay:
             button.pack(side="left", padx=2)
             return button
 
-        self.toolbar_pause_button = action("  Пауза", self.toggle_recording_pause_from_toolbar, icon="pause")
+        self.toolbar_region_button = action("  Область", self.select_region_from_toolbar, icon="area")
+        self.toolbar_window_button = action("  Главное окно", self.app.show_recorder_window, icon="monitor")
+        self.toolbar_tools_button = action("  Инструменты ▾", self.toggle_toolbar_tools, icon="pen")
+        self.toolbar_settings_button = action("  Настройки", self.app.open_settings_window, icon="settings")
         self.toolbar_record_button = action("●  Запись", self.toggle_recording_from_toolbar, "ScreenPrimary.TButton")
         self.toolbar_stop_button = self.toolbar_record_button
-        self.toolbar_region_button = action("  Записать область", self.select_region_from_toolbar)
-        self.toolbar_window_button = action("Главное окно", self.app.show_recorder_window)
-        self.toolbar_tools_button = action("  Инструменты ▾", self.toggle_toolbar_tools)
-        # Настройки доступны и с панели: не нужно искать главное окно.
-        self.toolbar_settings_button = action("  Настройки", self.app.open_settings_window, icon="settings")
+        self.toolbar_record_button.pack_configure(side="right", padx=(4, 6), ipadx=6)
+        self.toolbar_pause_button = action("  Пауза", self.toggle_recording_pause_from_toolbar, icon="pause")
+        self.toolbar_pause_button.pack_configure(side="right", padx=4)
+        self.panel_warning = ttk.Label(self.toolbar, style="ScreenWarn.TLabel", wraplength=480)
+        self.panel_meters = {}
 
         # Выбор микрофона и звука компьютера плюс их уровни — сверху панели,
         # чтобы не открывать главное окно ради проверки звука.
@@ -549,32 +559,34 @@ class AnnotationOverlay:
 
         def audio_line(source, icon_name, caption, default):
             row = tk.Frame(self.audio_row, bg=PAPER)
-            row.pack(fill="x", pady=1)
+            row.pack(fill="x", pady=3)
             tk.Label(row, text=caption, image=icons.get(icon_name), compound="left",
-                     bg=PAPER, fg=MUTED, font=("Segoe UI", 9), width=16, anchor="w").pack(side="left")
+                     bg=PAPER, fg=TEXT, font=("Segoe UI", 10), anchor="w",
+                     width=round(160*self.root.winfo_fpixels("1i")/96) if icons.get(icon_name) else 19).pack(side="left")
             device_var = getattr(self.app, f"{source}_device_var", None)
             enabled = tk.BooleanVar(self.root, bool(device_var is not None and device_var.get() != NO_AUDIO))
             self.panel_audio_toggles[source] = enabled
             switch = ttk.Checkbutton(
-                row, text="Вкл.", variable=enabled, style="ScreenSwitch.TCheckbutton", cursor="hand2",
+                row, text="Вкл.", variable=enabled, width=5, style="ScreenSwitch.TCheckbutton", cursor="hand2",
                 command=lambda s=source, v=device_var, d=default, e=enabled: self.toggle_panel_audio(s, v, d, e),
             )
-            switch.pack(side="left", padx=(4, 8))
+            switch.pack(side="right", padx=(12, 2))
             self.panel_audio_switches[source] = switch
             combo = ttk.Combobox(row, textvariable=device_var, state="readonly",
-                                 style="Screen.TCombobox", width=42)
+                                 style="Screen.TCombobox", width=26)
             combo.pack(side="left")
             self.panel_audio_combos[source] = combo
             level_var = getattr(self.app, f"{source}_level_var", None)
-            if level_var is not None:
-                ttk.Progressbar(row, orient="horizontal", maximum=100, length=80,
-                                variable=level_var,
-                                style="Screen.Horizontal.TProgressbar").pack(side="left", padx=(8, 4))
             tk.Label(row, textvariable=getattr(self, f"{source}_meter_text"), bg=PAPER, fg=TEXT,
-                     width=5, anchor="e", font=("Segoe UI", 9, "bold")).pack(side="left")
+                     width=6, anchor="e", font=("Segoe UI", 9, "bold")).pack(side="right")
+            if level_var is not None:
+                meter = self.panel_meters[source] = LevelMeter(row, level_var, width=124)
+                meter.pack(side="left", padx=(8, 4), fill="x", expand=True)
 
         audio_line("mic", "mic", "  Микрофон", MIC_AUDIO_DEFAULT)
         audio_line("system", "speaker", "  Звук компьютера", SYSTEM_AUDIO_DEFAULT)
+
+        tk.Frame(self.audio_row, bg=BORDER, height=1).pack(fill="x", pady=(6, 0))
 
         def refresh_meter_text(*_args):
             if getattr(self, "_destroyed", False):
@@ -586,10 +598,20 @@ class AnnotationOverlay:
                     target = getattr(self, f"{source}_meter_text", None)
                     if device_var is None or level_text is None or target is None:
                         continue
-                    target.set(level_text.get() if device_var.get() != NO_AUDIO else "выкл.")
-                    toggle = self.panel_audio_toggles.get(source)
-                    if toggle is not None:
-                        toggle.set(device_var.get() != NO_AUDIO)
+                    active = device_var.get() != NO_AUDIO
+                    label = level_text.get() if active else "выкл."
+                    failed = active and source in getattr(self.app, "audio_issues", ())
+                    if failed:
+                        label = "Обрыв"
+                    if target.get() != label:
+                        target.set(label)
+                    toggle = self.panel_audio_toggles[source]
+                    if toggle.get() != active:
+                        toggle.set(active)
+                    switch = self.panel_audio_switches[source]
+                    caption = "Сбой" if failed else "Вкл." if active else "Выкл."
+                    if switch.cget("text") != caption:
+                        switch.configure(text=caption)
             except (tk.TclError, RuntimeError):
                 pass
 
@@ -597,6 +619,7 @@ class AnnotationOverlay:
             var = getattr(self.app, var_name, None)
             if var is not None:
                 self.add_owned_variable_trace(var, refresh_meter_text)
+        self.refresh_panel_audio = refresh_meter_text
         refresh_meter_text()
 
         # Панель обновляет списки устройств вместе с главным окном.
@@ -628,55 +651,9 @@ class AnnotationOverlay:
                  bg=PAPER, fg=MUTED, font=("Segoe UI", 9)).pack(side="left", padx=(0, 4))
         palette = tk.Frame(drawing, bg=PAPER)
         palette.pack(side="left", padx=(0, 14))
-        style = ttk.Style(self.root)
-        style.configure("ScreenSwatch.TRadiobutton", background=PAPER, padding=2)
-        style.map("ScreenSwatch.TRadiobutton", background=[("active", PAPER)])
-        style.layout("ScreenSwatch.TRadiobutton", [
-            ("Radiobutton.padding", {"sticky": "nswe", "children": [
-                ("Radiobutton.focus", {"sticky": "nswe", "children": [
-                    ("Radiobutton.label", {"sticky": "nswe"})
-                ]})
-            ]})
-        ])
         factor = max(1.0, float(self.root.tk.call("tk", "scaling")) / (96 / 72))
         size = round(28 * factor)
-        # Общая focus-рамка центрирует подпись и переключатель в одной строке.
-        # Отдельные соседние focus/indicator давали разный вертикальный отступ.
-        switch_style = "ScreenToolsSwitch.TCheckbutton"
-        style.configure(switch_style, background=PAPER, foreground=MUTED,
-                        font=("Segoe UI", 9), padding=(1, 2))
-        style.map(switch_style, background=[("active", PAPER)])
-        self.switch_images = []
-        if (Image is not None and ImageDraw is not None and ImageTk is not None
-                and "ScreenToolsSwitch.indicator" not in style.element_names()):
-            width, height = round(32 * factor), round(18 * factor)
-            gap = round(8 * factor)
-            for enabled in (False, True):
-                # Прозрачный отступ входит в размер элемента, а не в padding его детей.
-                image = Image.new("RGBA", ((width + gap) * 3, height * 3))
-                draw = ImageDraw.Draw(image)
-                draw.rounded_rectangle((gap * 3, 3, (width + gap) * 3 - 1, height * 3 - 4),
-                                       radius=height * 3 // 2, fill=BLUE if enabled else "#e8ebf3",
-                                       outline=BLUE if enabled else BORDER, width=3)
-                thumb = height - 6
-                x = gap + (width - thumb - 3 if enabled else 3)
-                draw.ellipse((x * 3, 9, (x + thumb) * 3, (3 + thumb) * 3),
-                             fill=PAPER if enabled else MUTED)
-                self.switch_images.append(ImageTk.PhotoImage(
-                    image.resize((width + gap, height), Image.Resampling.LANCZOS), master=self.root))
-            if "ScreenToolsSwitch.indicator" not in style.element_names():
-                style.element_create("ScreenToolsSwitch.indicator", "image", self.switch_images[0],
-                                     ("selected", self.switch_images[1]), padding=(8, 0, 0, 0))
-            # Ttk-элемент живёт до закрытия root, в том числе после пересоздания панели.
-            self.root.recorder_toolbar_switch_images = self.switch_images
-            style.layout(switch_style, [
-                ("Checkbutton.padding", {"sticky": "nswe", "children": [
-                    ("Checkbutton.focus", {"sticky": "nswe", "children": [
-                        ("Checkbutton.label", {"side": "left", "sticky": ""}),
-                        ("ScreenToolsSwitch.indicator", {"side": "right", "sticky": ""})
-                    ]})
-                ]})
-            ])
+        switch_style = "SettingsSwitch.TCheckbutton"
         self.color_images = []
         self.color_buttons = {}
         for label, color in self.PEN_COLORS:
@@ -684,7 +661,7 @@ class AnnotationOverlay:
             if Image is not None and ImageDraw is not None and ImageTk is not None:
                 photos = []
                 for selected in (False, True):
-                    image = Image.new("RGB", (size * 3, size * 3), PAPER)
+                    image = Image.new("RGBA", (size * 3, size * 3))
                     draw = ImageDraw.Draw(image)
                     if selected:
                         draw.ellipse((2, 2, size * 3 - 3, size * 3 - 3), outline=BLUE, width=5)
@@ -708,7 +685,6 @@ class AnnotationOverlay:
 
         tk.Label(drawing, text="Толщина", bg=PAPER, fg=MUTED,
                  font=("Segoe UI", 9)).pack(side="left", padx=(0, 8))
-        style.configure("ScreenPen.Horizontal.TScale", background=PAPER, troughcolor=BLUE_SOFT)
         self.width_scale = ttk.Scale(
             drawing, from_=2, to=18, orient="horizontal", length=round(130 * factor),
             value=self.pen_width, command=self.set_width, style="ScreenPen.Horizontal.TScale",
@@ -744,6 +720,20 @@ class AnnotationOverlay:
         )
         self.webcam_button.pack(side="right", padx=(0, 16))
         self.update_tool_controls()
+        appearance.paint_native(self.toolbar, getattr(self.root, "dark_ui", False))
+        self.show_audio_issue(getattr(self.app, "audio_issue_text", ""))
+
+    def show_audio_issue(self, message):
+        if not getattr(self, "panel_warning", None) or self._destroyed:
+            return
+        self.refresh_panel_audio()
+        if message:
+            self.panel_warning.configure(text=message)
+            self.panel_warning.pack(fill="x", padx=12, pady=(0, 9))
+        else:
+            self.panel_warning.pack_forget()
+        self._toolbar_last_size = None
+        self.place_toolbar_near_bubble()
 
     # -------------------- Bubble / toolbar behaviour --------------------
 
@@ -761,22 +751,8 @@ class AnnotationOverlay:
     def toggle_panel_audio(self, source, device_var, default, enabled):
         """Включает и выключает источник звука прямо с плавающей панели."""
         try:
-            if self.app.is_recording or self.app.is_starting or self.app.is_finalizing:
-                # Во время записи устройства менять нельзя — возвращаем переключатель.
-                if device_var is not None:
-                    toggle = self.panel_audio_toggles.get(source)
-                    if toggle is not None:
-                        toggle.set(device_var.get() != NO_AUDIO)
-                return
-            if device_var is None:
-                return
-            combo = self.panel_audio_combos.get(source)
-            values = list(combo.cget("values")) if combo is not None else []
-            remembered = getattr(self.app, "last_enabled_audio_choice", {}) or {}
-            choice = remembered.get(source, default)
-            if values and choice not in values:
-                choice = default
-            device_var.set(choice if enabled.get() else NO_AUDIO)
+            if device_var is not None:
+                self.app.toggle_main_audio(source, device_var, default, enabled)
         except (tk.TclError, RuntimeError):
             pass
 
@@ -939,6 +915,9 @@ class AnnotationOverlay:
             tw = max(row_width + 16, audio_width + 20, tools.winfo_reqwidth() if tools is not None else 0) + 2
             # audio_row упакована сверху с отступом 6 px — он входит в высоту панели.
             th = audio_height + 6 + row_height + 16 + (tools.winfo_reqheight() if tools is not None else 0)
+            banner = getattr(self, "panel_warning", None)
+            if banner is not None and banner.winfo_manager():
+                th += banner.winfo_reqheight() + 9
             bx, by = self.bubble_position
             size = self.bubble_size
             work_area = self.get_work_area_for_position(bx, by, size)
@@ -1320,15 +1299,20 @@ class AnnotationOverlay:
                 return
             text = str(self.app.rec_indicator_var.get()).strip()
             idle = text.lstrip("● ").strip() == "Готово к записи"
+            if getattr(self.app, "is_recording", False) and not getattr(self.app, "is_paused", False):
+                label.configure(fg="#ff919c" if getattr(self.root, "dark_ui", False) else RED)
+            else:
+                label.configure(fg=appearance.color(self.root, TEXT))
             shown = bool(label.winfo_manager())
             if idle and shown:
                 label.pack_forget()
             elif not idle and not shown:
                 timer = getattr(self, "timer_label", None)
                 if timer is not None and timer.winfo_exists() and timer.winfo_manager():
-                    label.pack(side="left", padx=(0, 6), before=timer)
+                    label.pack(anchor="w", before=timer)
                 else:
-                    label.pack(side="left", padx=(0, 6))
+                    label.pack(anchor="w")
+            self.place_toolbar_near_bubble()
         except (tk.TclError, RuntimeError):
             pass
 
@@ -1355,8 +1339,6 @@ class AnnotationOverlay:
                     if busy:
                         button.pack_forget()
                     elif not button.winfo_manager():
-                        # «Записать область» стоит сразу после кнопки записи,
-                        # а не в конце ряда после «Главное окно».
                         button.pack(side="left", padx=2, before=self.toolbar_window_button)
             if self.toolbar_record_button:
                 if finalizing:
@@ -1371,23 +1353,42 @@ class AnnotationOverlay:
                 else:
                     self.toolbar_record_button.configure(text="●  Запись", image="", state="normal")
             if self.toolbar_pause_button:
+                icons = getattr(self.root, "recorder_icons", {})
                 self.toolbar_pause_button.configure(
+                    image=icons.get("play" if paused else "pause", ""),
                     text="  Продолжить" if paused else "  Пауза",
                     state="normal" if recording and not starting and not finalizing and not pause_transitioning else "disabled",
                 )
-            # Во время записи устройства менять нельзя: переключатели и списки
-            # звука на панели блокируются вместе с остальными настройками.
-            state = "disabled" if busy else "normal"
+            # Источник можно заглушить, сменить само устройство — после остановки.
+            state = "disabled" if starting or finalizing or pause_transitioning else "normal"
             combo_state = "disabled" if busy else "readonly"
-            for combo in getattr(self, "panel_audio_combos", {}).values():
+            for source, combo in getattr(self, "panel_audio_combos", {}).items():
                 combo.configure(state=combo_state)
+                meter = getattr(self, "panel_meters", {}).get(source)
+                if meter is not None:
+                    if busy:
+                        combo.pack_forget()
+                    elif not combo.winfo_manager():
+                        combo.pack(side="left", before=meter)
             for switch in getattr(self, "panel_audio_switches", {}).values():
                 switch.configure(state=state)
             settings_button = getattr(self, "toolbar_settings_button", None)
             if settings_button is not None:
                 settings_button.configure(state="disabled" if busy else "normal")
-        except Exception:
-            pass
+                if busy:
+                    settings_button.pack_forget()
+                elif not settings_button.winfo_manager():
+                    settings_button.pack(side="left", padx=2)
+            if getattr(self, "panel_warning", None) is not None:
+                pause = self.toolbar_pause_button
+                if busy and not pause.winfo_manager():
+                    pause.pack(side="right", padx=4)
+                elif not busy:
+                    pause.pack_forget()
+                self._toolbar_last_size = None
+                self.place_toolbar_near_bubble()
+        except (tk.TclError, RuntimeError) as exc:
+            report_error(self.app, "annotation.control_state", exc)
 
     # -------------------- Drawing / blocking --------------------
 

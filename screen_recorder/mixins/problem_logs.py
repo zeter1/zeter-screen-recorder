@@ -766,27 +766,28 @@ class ProblemLogsMixin:
 
     def create_recording_problem_log_folder(self):
         """Создаёт папку логов конкретной записи и базовые файлы для нейросети."""
+        # До первого обращения к диску исключаем запись в файлы прошлой сессии.
+        self._session_log_accepts_live_events = False
+        self._session_log_owner_id = None
+        self.current_session_log_dir = None
+        self.session_summary_path = None
+        self.session_events_path = None
+        self.session_ffmpeg_path = None
+        self.current_log_path = None
+        self.session_errors_path = None
+        self.session_settings_path = None
+        self.session_ai_smoothness_path = None
+        self.session_ffmpeg_progress_path = None
+        self.session_performance_path = None
+        self.session_frame_content_path = None
+        self.session_auto_stutter_path = None
+        self.session_source_manifest_path = None
+        self.session_source_snapshot_path = None
+        self.session_ai_prompt_path = None
+        self.session_clock_alignment_path = None
+        self.session_timing_detail_path = None
+        self.session_audio_sync_path = None
         if not self.should_write_problem_logs():
-            self._session_log_accepts_live_events = False
-            self._session_log_owner_id = None
-            self.current_session_log_dir = None
-            self.session_summary_path = None
-            self.session_events_path = None
-            self.session_ffmpeg_path = None
-            self.current_log_path = None
-            self.session_errors_path = None
-            self.session_settings_path = None
-            self.session_ai_smoothness_path = None
-            self.session_ffmpeg_progress_path = None
-            self.session_performance_path = None
-            self.session_frame_content_path = None
-            self.session_auto_stutter_path = None
-            self.session_source_manifest_path = None
-            self.session_source_snapshot_path = None
-            self.session_ai_prompt_path = None
-            self.session_clock_alignment_path = None
-            self.session_timing_detail_path = None
-            self.session_audio_sync_path = None
             return None
         base_name = self.safe_log_folder_name(self.recording_session_id or datetime.now().strftime("%Y-%m-%d_%H-%M-%S"))
         root = LOGS_DIR
@@ -842,12 +843,23 @@ class ProblemLogsMixin:
                 "primary_refresh_hz": detect_primary_refresh_hz(),
                 "smoothness_environment": self.collect_smoothness_environment_snapshot(),
             }
-            self.session_settings_path.write_text(
-                json.dumps(self._safe_log_value(snapshot, max_text=4000), ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except Exception:
-            pass
+            snapshot = self._safe_log_value(snapshot, max_text=4000)
+            destination = self.session_settings_path
+            session_id = self.recording_session_id
+            output = resolve_recording_output_folder(self.output_folder.get())
+            destination.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            def collect_environment():
+                environment = self.complete_smoothness_environment_snapshot(
+                    snapshot["smoothness_environment"], output)
+                snapshot["smoothness_environment"] = self._safe_log_value(environment, max_text=4000)
+                if (self.recording_session_id == session_id and self.session_settings_path == destination
+                        and destination.is_file()):
+                    atomic_write_text(destination, json.dumps(snapshot, ensure_ascii=False, indent=2))
+
+            self._pending_environment_probe = collect_environment
+        except Exception as exc:
+            gui_dispatch.report_error(self, "recording_settings_snapshot", exc)
 
         try:
             self.session_events_path.write_text("", encoding="utf-8")

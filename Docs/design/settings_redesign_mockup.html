@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки — предложение по дизайну (Screen Recorder Pro)</title>
+<style>
+  :root {
+    --window: #f2f4f8;
+    --paper: #ffffff;
+    --border: #d4dbea;
+    --text: #192336;
+    --muted: #47566f;
+    --blue: #294a93;
+    --blue-soft: #e8edff;
+    --red: #a53641;
+    --red-soft: #fbe8e9;
+    --green: #315d42;
+    --green-soft: #e4f0e7;
+    --warn-text: #784819;
+    --warn-bg: #ffead2;
+    --trough: #e8ebf3;
+    --radius: 9px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 14px;
+    color: var(--text);
+    background: var(--window);
+  }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+
+  /* ── Шапка ─────────────────────────────────────────── */
+  .app-header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 22px;
+    background: var(--window);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 30;
+  }
+  .app-header h1 { font-size: 18px; font-weight: 600; margin: 0; flex: 1; }
+  .save-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12.5px; color: var(--muted);
+    background: var(--paper); border: 1px solid var(--border);
+    padding: 5px 10px; border-radius: 999px;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .save-badge.saved {
+    color: var(--green); background: var(--green-soft); border-color: #c9e0d0;
+  }
+  .save-badge.saved svg { stroke: var(--green); }
+  .save-badge svg { width: 13px; height: 13px; stroke: var(--muted); stroke-width: 2; fill: none; }
+  .demo-toggle {
+    font-size: 12.5px; color: var(--muted); background: var(--paper);
+    border: 1px solid var(--border); padding: 5px 10px; border-radius: 999px;
+    cursor: pointer;
+  }
+  .demo-toggle[aria-pressed="true"] { color: var(--red); border-color: #e2b9bd; background: var(--red-soft); }
+
+  .lock-banner {
+    display: none;
+    align-items: center; gap: 10px;
+    margin: 14px 22px 0; padding: 9px 14px;
+    background: var(--warn-bg); color: var(--warn-text);
+    border-radius: var(--radius); font-size: 13px;
+  }
+  .lock-banner svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; fill: none; flex: none; }
+  body.locked .lock-banner { display: flex; }
+
+  /* ── Каркас ────────────────────────────────────────── */
+  .layout { display: flex; align-items: flex-start; gap: 18px; padding: 14px 22px 34px; max-width: 1240px; margin: 0 auto; }
+
+  .sidebar {
+    width: 236px; flex: none; position: sticky; top: 64px;
+    background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .search {
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 7px 9px; margin-bottom: 8px; background: var(--paper);
+  }
+  .search svg { width: 14px; height: 14px; stroke: var(--muted); stroke-width: 2; fill: none; flex: none; }
+  .search input { border: none; outline: none; font: inherit; width: 100%; color: var(--text); background: transparent; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    border: none; background: none; font: inherit; text-align: left;
+    color: var(--muted); padding: 8px 10px; border-radius: 7px; cursor: pointer; width: 100%;
+  }
+  .nav-item svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.7; fill: none; flex: none; }
+  .nav-item:hover { background: var(--window); color: var(--text); }
+  .nav-item.active { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+  .nav-item.nav-danger { color: var(--red); }
+  .nav-note { font-size: 11px; color: var(--muted); opacity: .75; padding: 10px 10px 2px; border-top: 1px solid var(--border); margin-top: 6px; }
+
+  .content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+
+  /* ── Секции и карточки ─────────────────────────────── */
+  .section { display: none; flex-direction: column; gap: 14px; }
+  .section.active { display: flex; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; }
+  .section-head h2 { font-size: 19px; font-weight: 700; margin: 0; }
+  .section-head .desc { color: var(--muted); font-size: 13px; }
+  .section-head .reset-link { margin-left: auto; background: none; border: none; color: var(--blue); font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 6px; border-radius: 5px; }
+  .section-head .reset-link:hover { background: var(--blue-soft); }
+
+  .card {
+    background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .card h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--blue); text-transform: uppercase; letter-spacing: .04em; }
+  .card .sub { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 26px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  /* ── Строка настройки ──────────────────────────────── */
+  .setting { padding: 7px 0; }
+  .setting .row { display: flex; align-items: center; gap: 10px; justify-content: space-between; min-height: 30px; }
+  .setting .label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .setting .label .t { font-weight: 500; }
+  .setting .hint { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .setting .control { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .setting.danger .label .t { color: var(--red); }
+
+  select, input[type="text"], input[type="number"] {
+    font: inherit; color: var(--text); background: var(--paper);
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+  }
+  select:focus, input[type="text"]:focus, input[type="number"]:focus {
+    outline: 2px solid var(--blue); outline-offset: -1px; border-color: var(--blue);
+  }
+  input.invalid { border-color: var(--red); background: var(--red-soft); }
+  input.valid-ok { border-color: #9cc3a8; }
+  .field-error { color: #8b2833; font-size: 12px; margin-top: 3px; }
+  .field-note { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+  button.primary {
+    background: var(--blue); color: #fff; border: none; border-radius: 7px;
+    font: inherit; font-weight: 600; padding: 7px 14px; cursor: pointer;
+  }
+  button.primary:hover { background: #223d7a; }
+  button.ghost {
+    background: var(--paper); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; font: inherit; padding: 6px 12px; cursor: pointer;
+  }
+  button.ghost:hover { background: #f1f4ff; }
+  button.danger-ghost {
+    background: var(--paper); color: var(--red); border: 1px solid #e2b9bd;
+    border-radius: 7px; font: inherit; padding: 6px 12px; cursor: pointer;
+  }
+  button.danger-ghost:hover { background: var(--red-soft); }
+  button:disabled, .locked-input { opacity: .55; cursor: not-allowed; }
+  body.locked .card input, body.locked .card select, body.locked .card button,
+  body.locked .card .switch, body.locked .card input[type="range"] { pointer-events: none; opacity: .55; }
+
+  /* ── Сегментированные кнопки ───────────────────────── */
+  .segmented { display: inline-flex; background: var(--trough); border-radius: 8px; padding: 3px; gap: 2px; }
+  .segmented button {
+    border: none; background: none; font: inherit; color: var(--muted);
+    padding: 5px 14px; border-radius: 6px; cursor: pointer;
+  }
+  .segmented button.active { background: var(--paper); color: var(--blue); font-weight: 600; box-shadow: 0 0 0 1px var(--border); }
+
+  /* ── Переключатель ─────────────────────────────────── */
+  .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch .track {
+    position: absolute; inset: 0; border-radius: 999px;
+    background: var(--trough); border: 1px solid var(--border); transition: .15s;
+  }
+  .switch .track::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: var(--muted); transition: .15s;
+  }
+  .switch input:checked + .track { background: var(--blue-soft); border-color: var(--blue); }
+  .switch input:checked + .track::after { left: 20px; background: var(--blue); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  /* ── Ползунок и индикатор ──────────────────────────── */
+  input[type="range"] { width: 150px; accent-color: var(--blue); }
+  .meter { height: 8px; background: var(--trough); border-radius: 999px; width: 120px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 46%; background: #4a8a66; border-radius: 999px; }
+
+  /* ── Чипы сводки ───────────────────────────────────── */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--paper); border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 12px; font-size: 13px; cursor: pointer; color: var(--text);
+  }
+  .chip:hover { border-color: var(--blue); }
+  .chip b { font-weight: 600; color: var(--blue); }
+  .chip svg { width: 14px; height: 14px; stroke: var(--blue); stroke-width: 1.8; fill: none; flex: none; }
+
+  /* ── Пресеты ───────────────────────────────────────── */
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 900px) { .presets { grid-template-columns: 1fr; } }
+  .preset {
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper);
+    padding: 10px 12px; cursor: pointer; text-align: left; font: inherit; color: var(--text);
+  }
+  .preset:hover { border-color: var(--blue); background: #fbfcff; }
+  .preset.selected { border-color: var(--blue); background: var(--blue-soft); box-shadow: inset 0 0 0 1px var(--blue); }
+  .preset .name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .preset .name .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--trough); border: 1px solid var(--border); flex: none; }
+  .preset.selected .name .dot { background: var(--blue); border-color: var(--blue); }
+  .preset .vals { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .preset .why { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+  /* ── Бейджи состояний ──────────────────────────────── */
+  .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; }
+  .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .badge.ok { background: var(--green-soft); color: var(--green); }
+  .badge svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; flex: none; }
+
+  /* ── Подсказка «Почему» ────────────────────────────── */
+  details.why { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+  details.why summary { cursor: pointer; color: var(--blue); width: max-content; }
+  details.why p { margin: 6px 0 0; }
+
+  /* ── Hotkey-поле ───────────────────────────────────── */
+  .hotkey-field {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px dashed var(--border); border-radius: 7px; padding: 6px 12px;
+    background: var(--window); cursor: pointer; color: var(--text);
+  }
+  .hotkey-field:hover { border-color: var(--blue); }
+  kbd {
+    font-family: "Segoe UI", monospace; font-size: 12px; background: var(--paper);
+    border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px;
+    padding: 2px 7px;
+  }
+
+  /* ── Опасная зона ──────────────────────────────────── */
+  .danger-zone { border-color: #e2b9bd; }
+  .danger-zone h3 { color: var(--red); }
+
+  /* ── Результаты поиска ─────────────────────────────── */
+  .search-results { display: none; }
+  .search-results.active { display: flex; flex-direction: column; gap: 14px; }
+  .search-results .found { color: var(--muted); font-size: 13px; }
+  .result-item {
+    background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 14px; cursor: pointer; display: flex; align-items: center; gap: 10px;
+  }
+  .result-item:hover { border-color: var(--blue); }
+  .result-item .where { color: var(--muted); font-size: 12px; margin-left: auto; }
+  mark { background: #ffe9a8; border-radius: 3px; padding: 0 1px; }
+
+  /* ── Узкое окно ────────────────────────────────────── */
+  @media (max-width: 860px) {
+    .layout { flex-direction: column; padding: 12px; }
+    .sidebar { width: 100%; position: static; flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .search { width: 100%; }
+    .nav-item { width: auto; }
+    .nav-note { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <h1>Настройки</h1>
+  <span class="save-badge" id="saveBadge">
+    <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M5.5 8.2 7.4 10 10.8 6.4"/></svg>
+    Изменения сохраняются автоматически
+  </span>
+  <button class="demo-toggle" id="lockDemo" aria-pressed="false">Демо: идёт запись</button>
+</header>
+
+<div class="lock-banner">
+  <svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+  Параметры записи заблокированы, пока идёт запись или сохранение файла. Менять FPS, кодер или звук
+  между сегментами нельзя — файл может собраться повреждённым. Настройки снова станут доступны после «Стоп».
+</div>
+
+<div class="layout">
+
+  <aside class="sidebar">
+    <label class="search">
+      <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input type="text" id="searchInput" placeholder="Найти настройку…" autocomplete="off">
+    </label>
+    <button class="nav-item active" data-section="overview">
+      <svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M1.5 6h13M6 6v8.5"/></svg>
+      Обзор записи
+    </button>
+    <button class="nav-item" data-section="recording">
+      <svg viewBox="0 0 16 16"><rect x="1" y="2.5" width="14" height="9" rx="1.5"/><path d="M5.5 11.5v2M10.5 11.5v2M3.5 15.5h9"/></svg>
+      Запись
+    </button>
+    <button class="nav-item" data-section="audio">
+      <svg viewBox="0 0 16 16"><rect x="6" y="1.5" width="4" height="9" rx="2"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2M5 14.5h6"/></svg>
+      Звук
+    </button>
+    <button class="nav-item" data-section="quality">
+      <svg viewBox="0 0 16 16"><path d="M2 11.5h3M2 8h3M2 4.5h3"/><circle cx="10" cy="8" r="3.5"/><path d="M12.8 5.2 14 4M12.8 10.8 14 12"/></svg>
+      Качество
+    </button>
+    <button class="nav-item" data-section="saving">
+      <svg viewBox="0 0 16 16"><path d="M1.5 12.5V3.5A1 1 0 0 1 2.5 2.5H6l2 2h5.5a1 1 0 0 1 1 1v7"/><path d="M1.5 12.5h13"/></svg>
+      Сохранение
+    </button>
+    <button class="nav-item" data-section="controls">
+      <svg viewBox="0 0 16 16"><rect x="1.5" y="5" width="13" height="6" rx="1.5"/><path d="M4 5V3.5M8 5V3.5M12 5V3.5M4 11v1.5M8 11v1.5M12 11v1.5"/></svg>
+      Управление
+    </button>
+    <button class="nav-item" data-section="logs">
+      <svg viewBox="0 0 16 16"><path d="M3 2.5h10v11H3zM6 2.5v11M9.5 2.5v11M1.5 6h14"/><path d="M4.5 8.5h.01M8 8.5h.01M11.5 8.5h.01M4.5 11.5h.01M8 11.5h.01M11.5 11.5h.01"/></svg>
+      Логи проблем
+    </button>
+    <button class="nav-item nav-danger" data-section="reset">
+      <svg viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 1.5v3h3"/></svg>
+      Сброс и служебное
+    </button>
+    <p class="nav-note">Интерактивный макет предложения.<br>Не является рабочим интерфейсом программы.</p>
+  </aside>
+
+  <main class="content" id="content">
+
+    <!-- ── ОБЗОР ─────────────────────────────────────── -->
+    <section class="section active" id="sec-overview" data-section-id="overview">
+      <div class="section-head">
+        <h2>Обзор записи</h2>
+        <span class="desc">Что получится в файле при текущих настройках. Любой пункт открывает нужный раздел.</span>
+      </div>
+
+      <div class="card">
+        <h3>Профиль записи</h3>
+        <p class="sub">Одна строка вместо догадок: источник, звук, качество и место на диске видны до нажатия «Начать запись».</p>
+        <div class="chips">
+          <button class="chip" data-goto="recording">
+            <svg viewBox="0 0 16 16"><rect x="1" y="2.5" width="14" height="9" rx="1.5"/></svg>
+            <b>Монитор 1</b> · 2560×1440
+          </button>
+          <button class="chip" data-goto="quality">
+            <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M4.8 8.2 7 10.3 11.2 5.8"/></svg>
+            <b>60 FPS</b> · NVENC · MP4
+          </button>
+          <button class="chip" data-goto="audio">
+            <svg viewBox="0 0 16 16"><path d="M2 6v4M5 3v10M8 5v6M11 3v10M14 6v4"/></svg>
+            Звук: <b>микрофон + система</b>
+          </button>
+          <button class="chip" data-goto="saving">
+            <svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="10" rx="2"/><path d="M4.5 7.5h7M4.5 10h4"/></svg>
+            <b>≈ 120 МБ/мин</b> · на диске свободно 118 ГБ
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Быстрые пресеты</h3>
+        <p class="sub">Один клик вместо шести полей. Пресет меняет только качество: FPS, битрейт и кодирование. Остальные настройки не трогает.</p>
+        <div class="presets">
+          <button class="preset" data-preset="eco">
+            <span class="name"><span class="dot"></span>Экономный</span>
+            <div class="vals">30 FPS · 6 Мбит/с · CPU x264</div>
+            <div class="why">Маленькие файлы для переписки, слабый или занятый компьютер.</div>
+          </button>
+          <button class="preset selected" data-preset="standard">
+            <span class="name"><span class="dot"></span>Стандартный</span>
+            <div class="vals">60 FPS · 16 Мбит/с · NVIDIA NVENC</div>
+            <div class="why">Баланс качества и размера. Настройка по умолчанию.</div>
+          </button>
+          <button class="preset" data-preset="max">
+            <span class="name"><span class="dot"></span>Максимальный</span>
+            <div class="vals">120 FPS · 40 Мбит/с · NVENC H.265</div>
+            <div class="why">Максимальная плавность и детализация. Файлы заметно крупнее.</div>
+          </button>
+        </div>
+        <div class="setting" style="margin-top:8px">
+          <div class="hint">Если вы изменили какое-то поле качества вручную, пресеты показываются как невыбранные — это «свой профиль».</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Горячие клавиши</h3>
+        <p class="sub">Две самые частые команды всегда под рукой.</p>
+        <div class="grid">
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Старт / остановка записи</span></div>
+              <div class="control"><span class="hotkey-field"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>F9</kbd></span></div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Снимок области экрана</span></div>
+              <div class="control"><span class="hotkey-field"><kbd>Print Screen</kbd></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ЗАПИСЬ ────────────────────────────────────── -->
+    <section class="section" id="sec-recording" data-section-id="recording">
+      <div class="section-head">
+        <h2>Запись</h2>
+        <span class="desc">Что попадает в видео и как начинается запись.</span>
+        <button class="reset-link" data-reset="recording">Сбросить раздел</button>
+      </div>
+
+      <div class="card">
+        <h3>Что записать</h3>
+        <p class="sub">Выбор источника остаётся и на главном экране — настройки и кнопка записи не спорят друг с другом.</p>
+        <div class="setting">
+          <div class="row">
+            <div class="label">
+              <span class="t">Источник</span>
+            </div>
+            <div class="control">
+              <div class="segmented">
+                <button class="active" type="button">Монитор</button>
+                <button type="button">Область</button>
+              </div>
+              <button class="ghost" type="button">Выбрать…</button>
+            </div>
+          </div>
+          <div class="hint">Монитор 1 · 2560×1440. Для области выделите прямоугольник мышью.</div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Курсор в записи</span></div>
+            <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+          </div>
+          <div class="hint">Размер курсора и подсветка настраиваются в разделе «Качество».</div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Показывать нажатые клавиши</span></div>
+            <div class="control"><label class="switch"><input type="checkbox"><span class="track"></span></label></div>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Вебкамера для кнопки «📷 Вебкамера»</span></div>
+            <div class="control">
+              <select><option>Авто (первая найденная)</option><option>HD Webcam C270</option></select>
+              <button class="ghost" type="button">Обновить</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Начало и конец</h3>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Обратный отсчёт 3-2-1 перед стартом</span></div>
+            <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label">
+              <span class="t">Авто-остановка через, минут</span>
+              <div class="hint">0 — запись не останавливается сама</div>
+            </div>
+            <div class="control"><input type="text" value="0" style="width:70px" inputmode="numeric"></div>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">После «Стоп» открывать папку с файлом</span></div>
+            <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ЗВУК ──────────────────────────────────────── -->
+    <section class="section" id="sec-audio" data-section-id="audio">
+      <div class="section-head">
+        <h2>Звук</h2>
+        <span class="desc">Микрофон и звук компьютера настраиваются отдельно и проверяются здесь же.</span>
+        <button class="reset-link" data-reset="audio">Сбросить раздел</button>
+      </div>
+
+      <div class="grid" style="display:grid">
+        <div class="card">
+          <h3>Микрофон</h3>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Устройство</span></div>
+              <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+            </div>
+            <select style="width:100%"><option>Микрофон (Realtek High Definition Audio)</option><option>Не записывать</option></select>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Громкость</span></div>
+              <div class="control"><input type="range" min="0" max="200" value="100"> <b>100%</b></div>
+            </div>
+            <div class="meter"><i style="width:46%"></i></div>
+          </div>
+          <details class="why">
+            <summary>Голос слышен только слева — почему?</summary>
+            <p>Микрофон записывается в mono и дублируется в оба канала, чтобы голос не оставался в одном ухе.</p>
+          </details>
+        </div>
+
+        <div class="card">
+          <h3>Звук компьютера</h3>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Устройство</span></div>
+              <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+            </div>
+            <select style="width:100%"><option>Звук компьютера (WASAPI loopback — авто)</option><option>Не записывать</option></select>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Громкость</span></div>
+              <div class="control"><input type="range" min="0" max="200" value="100"> <b>100%</b></div>
+            </div>
+            <div class="meter"><i style="width:18%"></i></div>
+          </div>
+          <span class="badge warn">
+            <svg viewBox="0 0 16 16"><path d="M8 2 15 14H1L8 2z"/><path d="M8 6.5v3.5M8 12h.01"/></svg>
+            Не выбирай микрофон или Line In — это входы, они не пишут звук игр и браузера.
+          </span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Общее</h3>
+        <div class="grid">
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Битрейт аудио</span></div>
+              <div class="control"><select><option>128k</option><option>192k</option><option selected>256k</option><option>320k</option></select></div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Список устройств устарел</span></div>
+              <div class="control"><button class="ghost" type="button">Обновить список</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Проверка перед записью</span></div>
+            <div class="control"><button class="primary" type="button">Проверить звук</button></div>
+          </div>
+          <div class="hint">Кнопка перезапускает индикаторы уровня — удобно после подключения нового микрофона или наушников.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── КАЧЕСТВО ──────────────────────────────────── -->
+    <section class="section" id="sec-quality" data-section-id="quality">
+      <div class="section-head">
+        <h2>Качество</h2>
+        <span class="desc">FPS, битрейт, захват и кодирование. Пресеты — в «Обзоре записи».</span>
+        <button class="reset-link" data-reset="quality">Сбросить раздел</button>
+      </div>
+
+      <div class="card">
+        <h3>Качество видео</h3>
+        <div class="grid">
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Частота кадров (FPS)</span></div>
+              <div class="control"><select id="fpsSelect"><option>30</option><option selected>60</option><option>72</option><option>120</option><option>144</option></select></div>
+            </div>
+            <div class="hint">Сейчас монитор 144 Гц — при 72 FPS картинка останется плавной, а файл будет вдвое легче.</div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Подстраивать FPS под герцовку монитора</span></div>
+              <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+            </div>
+            <div class="hint">144 Гц → 72 FPS; запись не теряет кадры и не ускоряется.</div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Битрейт видео, Мбит/с</span></div>
+              <div class="control">
+                <input type="text" id="bitrateInput" value="16" style="width:90px" inputmode="numeric">
+                <span class="field-note">1–100</span>
+              </div>
+            </div>
+            <div class="field-error" id="bitrateError" hidden>Введите число от 1 до 100 — значение не применится.</div>
+            <div class="hint" id="bitrateSize">16 Мбит/с ≈ 120 МБ в минуту.</div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Способ захвата</span></div>
+              <div class="control">
+                <select>
+                  <option>Desktop Duplication / ddagrab</option>
+                  <option>Авто — ddagrab, потом GDI</option>
+                  <option>Старый GDI / gdigrab</option>
+                </select>
+              </div>
+            </div>
+            <details class="why">
+              <summary>Что выбрать?</summary>
+              <p>ddagrab передаёт кадры из D3D11 прямо в кодер без скачивания на процессор. Если он недоступен, программа сама переключится на запасной GDI.</p>
+            </details>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Кодирование</span></div>
+              <div class="control">
+                <select>
+                  <option>Авто — NVIDIA NVENC</option>
+                  <option>NVIDIA NVENC</option>
+                  <option>CPU x264</option>
+                  <option>NVIDIA NVENC H.265 (HEVC)</option>
+                  <option>CPU x265 (HEVC)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Монитор для записи</span></div>
+              <div class="control"><select><option>Монитор 1 · 2560×1440</option><option>Монитор 2 · 1920×1080</option></select></div>
+            </div>
+            <div class="hint">Показывается, когда мониторов несколько.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Курсор в видео</h3>
+        <div class="grid">
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Показывать курсор</span></div>
+              <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Размер курсора</span></div>
+              <div class="control"><select><option>100%</option><option selected>125%</option><option>150%</option><option>200%</option></select></div>
+            </div>
+            <div class="hint">Не 100% — записывается стандартная стрелка.</div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Подсветка курсора</span></div>
+              <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Размер подсветки</span></div>
+              <div class="control"><input type="range" min="20" max="200" value="120"> <b>120</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── СОХРАНЕНИЕ ────────────────────────────────── -->
+    <section class="section" id="sec-saving" data-section-id="saving">
+      <div class="section-head">
+        <h2>Сохранение</h2>
+        <span class="desc">Куда попадает готовый файл и сколько места он займёт.</span>
+        <button class="reset-link" data-reset="saving">Сбросить раздел</button>
+      </div>
+
+      <div class="card">
+        <h3>Файл</h3>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Папка сохранения</span></div>
+            <div class="control">
+              <input type="text" value="D:\Записи экрана" style="width:280px">
+              <button class="ghost" type="button">Выбрать…</button>
+            </div>
+          </div>
+          <div class="hint">Свободно 118 ГБ — хватит примерно на 16 часов записи при текущем качестве.</div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Формат видео</span></div>
+            <div class="control"><select><option selected>mp4</option><option>mkv</option><option>avi</option><option>mov</option></select></div>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Имя файла</span></div>
+            <div class="control"><span class="field-note">Запись экрана 2026-12-01 15-41-22.mp4</span></div>
+          </div>
+          <div class="hint">Создаётся автоматически: название + дата и время сохранения. Показано, как будет выглядеть имя.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── УПРАВЛЕНИЕ ────────────────────────────────── -->
+    <section class="section" id="sec-controls" data-section-id="controls">
+      <div class="section-head">
+        <h2>Управление</h2>
+        <span class="desc">Горячие клавиши, плавающая кнопка и поведение при старте Windows.</span>
+        <button class="reset-link" data-reset="controls">Сбросить раздел</button>
+      </div>
+
+      <div class="card">
+        <h3>Горячие клавиши</h3>
+        <p class="sub">Нажмите на поле и затем нужную клавишу или сочетание. Esc отменяет выбор.</p>
+        <div class="grid">
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Старт / остановка записи</span></div>
+              <div class="control"><span class="hotkey-field" tabindex="0"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>F9</kbd></span></div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Снимок области экрана</span></div>
+              <div class="control"><span class="hotkey-field" tabindex="0"><kbd>Print Screen</kbd></span></div>
+            </div>
+            <div class="hint">Одна буква тоже допустима, но будет срабатывать при наборе текста.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Плавающая кнопка и автозапуск</h3>
+        <div class="grid">
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Размер плавающей кнопки</span></div>
+              <div class="control"><input type="range" min="24" max="72" value="34"> <b>34</b></div>
+            </div>
+            <div class="hint">Кнопка меняет размер сразу — можно примерить, не закрывая окно.</div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Сворачиваться в трей и показывать кнопку при старте Windows</span></div>
+              <div class="control"><label class="switch"><input type="checkbox"><span class="track"></span></label></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── ЛОГИ ──────────────────────────────────────── -->
+    <section class="section" id="sec-logs" data-section-id="logs">
+      <div class="section-head">
+        <h2>Логи проблем</h2>
+        <span class="desc">Диагностика для исправления ошибок. Обычно хватает значений по умолчанию.</span>
+      </div>
+
+      <div class="card">
+        <h3>Запись логов</h3>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Писать логи проблем</span></div>
+            <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+          </div>
+          <div class="hint">Каждая запись создаёт папку с событиями, командами FFmpeg и снимком настроек. При ошибке лог сохраняется всегда.</div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Сохранять логи успешных записей</span></div>
+            <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Автоудаление и размер</h3>
+        <div class="grid">
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Хранить обычные логи, дней</span></div>
+              <div class="control"><input type="text" value="30" style="width:80px" inputmode="numeric"><span class="field-note">0 — не удалять</span></div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Хранить логи с ошибками, дней</span></div>
+              <div class="control"><input type="text" value="90" style="width:80px" inputmode="numeric"><span class="field-note">рекомендуется дольше</span></div>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Максимум одного файла лога, МБ</span></div>
+              <div class="control"><input type="text" id="logMbInput" value="2" style="width:80px" inputmode="numeric"><span class="field-note">0.2–20</span></div>
+            </div>
+            <div class="field-error" id="logMbError" hidden>Введите число от 0.2 до 20.</div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div class="label"><span class="t">Автоочистка старых логов при запуске</span></div>
+              <div class="control"><label class="switch"><input type="checkbox" checked><span class="track"></span></label></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Папка логов</h3>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Папка</span></div>
+            <div class="control">
+              <button class="ghost" type="button">Открыть папку логов</button>
+              <button class="ghost" type="button">Очистить старые сейчас</button>
+              <button class="danger-ghost" type="button">Удалить все логи</button>
+            </div>
+          </div>
+          <div class="hint">Сейчас в папке 14 сессий, 41 МБ. Последняя очистка — сегодня при запуске.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── СБРОС И СЛУЖЕБНОЕ ─────────────────────────── -->
+    <section class="section" id="sec-reset" data-section-id="reset">
+      <div class="section-head">
+        <h2>Сброс и служебное</h2>
+        <span class="desc">Возврат к значениям по умолчанию и пути к файлам программы.</span>
+      </div>
+
+      <div class="card">
+        <h3>Файлы программы</h3>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Файл настроек</span></div>
+            <div class="control"><button class="ghost" type="button">Открыть папку</button></div>
+          </div>
+          <div class="hint">G:\…\Запись экрана\settings\settings.json — сохраняется атомарно, при повреждении восстанавливается из резервной копии.</div>
+        </div>
+        <div class="setting">
+          <div class="row">
+            <div class="label"><span class="t">Логи проблем</span></div>
+            <div class="control"><button class="ghost" type="button">Открыть папку</button></div>
+          </div>
+          <div class="hint">G:\…\Запись экрана\Логи проблем</div>
+        </div>
+      </div>
+
+      <div class="card danger-zone">
+        <h3>Опасная зона</h3>
+        <div class="setting danger">
+          <div class="row">
+            <div class="label">
+              <span class="t">Вернуть все настройки по умолчанию</span>
+              <div class="hint">FPS 60, NVENC, битрейт 16, стандартные папки и клавиши. Записи и логи не удаляются.</div>
+            </div>
+            <div class="control"><button class="danger-ghost" type="button">Сбросить всё</button></div>
+          </div>
+          <div class="hint" style="margin-top:6px">Программа спросит подтверждение и покажет, что именно изменится. Сброс отдельного раздела доступен в его заголовке.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── РЕЗУЛЬТАТЫ ПОИСКА ─────────────────────────── -->
+    <section class="search-results" id="searchResults">
+      <div class="section-head"><h2>Результаты поиска</h2><span class="found" id="foundCount"></span></div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var sections = Array.prototype.slice.call(document.querySelectorAll(".section[data-section-id]"));
+  var navItems = Array.prototype.slice.call(document.querySelectorAll(".nav-item"));
+  var searchInput = document.getElementById("searchInput");
+  var resultsPanel = document.getElementById("searchResults");
+  var foundCount = document.getElementById("foundCount");
+  var saveBadge = document.getElementById("saveBadge");
+  var bitrateInput = document.getElementById("bitrateInput");
+  var bitrateError = document.getElementById("bitrateError");
+  var bitrateSize = document.getElementById("bitrateSize");
+  var logMbInput = document.getElementById("logMbInput");
+  var logMbError = document.getElementById("logMbError");
+  var saveTimer = null;
+
+  function showSection(id) {
+    sections.forEach(function (s) {
+      s.classList.toggle("active", s.getAttribute("data-section-id") === id);
+    });
+    navItems.forEach(function (n) {
+      n.classList.toggle("active", n.getAttribute("data-section") === id);
+    });
+    resultsPanel.classList.remove("active");
+    searchInput.value = "";
+    foundCount.textContent = "";
+    document.getElementById("content").scrollTop = 0;
+  }
+
+  function markSaved() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveBadge.classList.add("saved");
+    saveBadge.firstChild.textContent = " ";
+    saveBadge.childNodes[1].textContent = " Сохранено";
+    saveTimer = setTimeout(function () {
+      saveBadge.classList.remove("saved");
+      saveBadge.childNodes[1].textContent = " Изменения сохраняются автоматически";
+    }, 1600);
+  }
+
+  navItems.forEach(function (btn) {
+    btn.addEventListener("click", function () { showSection(btn.getAttribute("data-section")); });
+  });
+
+  document.querySelectorAll("[data-goto]").forEach(function (chip) {
+    chip.addEventListener("click", function () { showSection(chip.getAttribute("data-goto")); });
+  });
+
+  document.querySelectorAll("[data-reset]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var section = btn.getAttribute("data-reset");
+      alert("Демо макета: здесь программа вернёт значения раздела «" + section + "» к умолчанию после подтверждения.");
+    });
+  });
+
+  /* Пресеты меняют поля качества (демо связи пресетов с настройками). */
+  var presetState = { eco: ["30", "6", "CPU x264"], standard: ["60", "16", "NVIDIA NVENC"], max: ["120", "40", "NVENC H.265"] };
+  document.querySelectorAll("[data-preset]").forEach(function (preset) {
+    preset.addEventListener("click", function () {
+      document.querySelectorAll("[data-preset]").forEach(function (p) { p.classList.remove("selected"); });
+      preset.classList.add("selected");
+      var values = presetState[preset.getAttribute("data-preset")];
+      var fpsSelect = document.getElementById("fpsSelect");
+      fpsSelect.value = values[0];
+      bitrateInput.value = values[1];
+      var encoder = document.querySelectorAll("#sec-quality select")[2];
+      Array.prototype.forEach.call(encoder.options, function (opt) {
+        if (values[2].indexOf("H.265") !== -1) {
+          opt.selected = opt.text.indexOf("H.265") !== -1;
+        } else {
+          opt.selected = opt.text === values[2];
+        }
+      });
+      validateBitrate();
+      markSaved();
+    });
+  });
+
+  /* Валидация битрейта: 1–100. Ошибка видна сразу и не даёт «сохранить» мусор. */
+  function validateBitrate() {
+    var value = bitrateInput.value.trim();
+    var number = Number(value);
+    var ok = value !== "" && isFinite(number) && number >= 1 && number <= 100;
+    bitrateInput.classList.toggle("invalid", !ok);
+    bitrateInput.classList.toggle("valid-ok", ok);
+    bitrateError.hidden = ok;
+    if (ok) {
+      bitrateSize.textContent = number + " Мбит/с ≈ " + Math.round(number * 60 / 8) + " МБ в минуту.";
+    }
+    return ok;
+  }
+  bitrateInput.addEventListener("input", function () {
+    var ok = validateBitrate();
+    if (ok) markSaved();
+  });
+
+  function validateLogMb() {
+    var value = logMbInput.value.trim();
+    var number = Number(value);
+    var ok = value !== "" && isFinite(number) && number >= 0.2 && number <= 20;
+    logMbInput.classList.toggle("invalid", !ok);
+    logMbInput.classList.toggle("valid-ok", ok);
+    logMbError.hidden = ok;
+    if (ok) markSaved();
+  }
+  logMbInput.addEventListener("input", validateLogMb);
+
+  /* Демо блокировки во время записи. */
+  var lockDemo = document.getElementById("lockDemo");
+  lockDemo.addEventListener("click", function () {
+    var locked = lockDemo.getAttribute("aria-pressed") === "true";
+    locked = !locked;
+    lockDemo.setAttribute("aria-pressed", String(locked));
+    document.body.classList.toggle("locked", locked);
+  });
+
+  /* Поиск по всем настройкам: показывает совпадения списком со ссылкой на раздел. */
+  function escapeHtml(text) {
+    var div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+  }
+  function buildResults(query) {
+    resultsPanel.innerHTML = "";
+    var q = query.trim().toLowerCase();
+    var total = 0;
+    sections.forEach(function (section) {
+      var sectionId = section.getAttribute("data-section-id");
+      var sectionName = (section.querySelector("h2") || {}).textContent || sectionId;
+      var rows = Array.prototype.slice.call(section.querySelectorAll(".setting"));
+      var matched = rows.filter(function (row) {
+        return row.textContent.toLowerCase().indexOf(q) !== -1;
+      });
+      if (matched.length === 0) return;
+      matched.forEach(function (row) {
+        var item = document.createElement("button");
+        item.className = "result-item";
+        var labelEl = row.querySelector(".label .t") || row.querySelector(".label");
+        var label = labelEl ? labelEl.textContent : "";
+        var idx = label.toLowerCase().indexOf(q);
+        var display = label;
+        if (idx >= 0) {
+          display = escapeHtml(label.slice(0, idx)) + "<mark>" + escapeHtml(label.slice(idx, idx + q.length)) + "</mark>" + escapeHtml(label.slice(idx + q.length));
+        }
+        item.innerHTML = display + '<span class="where">' + escapeHtml(sectionName) + "</span>";
+        item.addEventListener("click", function () { showSection(sectionId); });
+        resultsPanel.appendChild(item);
+        total += 1;
+      });
+    });
+    foundCount.textContent = total === 0 ? "ничего не найдено" : "найдено: " + total;
+    if (q === "") {
+      resultsPanel.classList.remove("active");
+    } else {
+      resultsPanel.classList.add("active");
+      sections.forEach(function (s) { s.classList.remove("active"); });
+    }
+  }
+  searchInput.addEventListener("input", function () { buildResults(searchInput.value); });
+})();
+</script>
+</body>
+</html>

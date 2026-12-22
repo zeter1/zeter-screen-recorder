@@ -30,6 +30,7 @@ class AppSettings(TypedDict, total=False):
     screenshot_hotkey: str
     monitor_index: str
     auto_stop_minutes: str
+    appearance: str
     countdown_enabled: bool
     show_keys_overlay: bool
     open_folder_after_stop: bool

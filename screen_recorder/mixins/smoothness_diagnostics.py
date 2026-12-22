@@ -32,6 +32,10 @@ class SmoothnessDiagnosticsMixin:
                 snapshot["remote_session"] = bool(user32.GetSystemMetrics(0x1000))
         except Exception:
             pass
+        return snapshot
+
+    def complete_smoothness_environment_snapshot(self, snapshot, output_root):
+        """Медленные системные запросы. Все данные Tk уже сняты в GUI."""
         if PSUTIL_AVAILABLE:
             try:
                 vm = psutil.virtual_memory()
@@ -52,11 +56,6 @@ class SmoothnessDiagnosticsMixin:
             except Exception:
                 pass
         try:
-            output_root = Path(
-                self.recording_output_folder_snapshot
-                or self.output_folder.get().strip()
-                or os.getcwd()
-            )
             usage = shutil.disk_usage(output_root)
             snapshot["output_disk"] = {
                 "path": str(output_root),
@@ -69,7 +68,7 @@ class SmoothnessDiagnosticsMixin:
 
         def version_line(executable):
             try:
-                result = subprocess.run(
+                result = self._run_owned_process(
                     [str(executable), "-version"],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
@@ -95,7 +94,7 @@ class SmoothnessDiagnosticsMixin:
 
         if os.name == "nt":
             try:
-                power = subprocess.run(
+                power = self._run_owned_process(
                     ["powercfg", "/getactivescheme"],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
@@ -197,6 +196,7 @@ class SmoothnessDiagnosticsMixin:
         def worker():
             current = {}
             first_sample_for_process = True
+            progress_origin = None
             last_file_write_perf = 0.0
             last_written_dup = None
             last_written_drop = None
@@ -252,6 +252,11 @@ class SmoothnessDiagnosticsMixin:
                         "speed": self._progress_number(current.get("speed")),
                         "progress": current.get("progress"),
                     }
+                    if out_time_seconds is not None:
+                        if progress_origin is None:
+                            progress_origin = now_perf - out_time_seconds
+                        sample["progress_lag_seconds"] = round(
+                            max(0.0, now_perf - out_time_seconds - progress_origin), 6)
                     first_frame_payload = None
                     with self.recording_progress_lock:
                         if getattr(self, "_active_ffmpeg_progress_token", None) is not reader_token:
@@ -460,7 +465,7 @@ class SmoothnessDiagnosticsMixin:
                 "utilization.encoder,memory.used,memory.total,temperature.gpu,"
                 "clocks.current.graphics,clocks.current.memory,power.draw,power.limit"
             )
-            result = subprocess.run(
+            result = self._run_owned_process(
                 [path, f"--query-gpu={query}", "--format=csv,noheader,nounits"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -613,6 +618,12 @@ class SmoothnessDiagnosticsMixin:
             "python_thread_count": threading.active_count(),
             "latest_ffmpeg_progress": dict(getattr(self, "recording_progress_latest", {}) or {}),
         }
+        latest = sample["latest_ffmpeg_progress"]
+        defer_probes = (not latest or latest.get("ffmpeg_pid") != self.recording_ffmpeg_pid
+                        or (latest.get("progress_lag_seconds") or 0) >= 0.5
+                        or now_perf - (latest.get("perf_counter") or now_perf) >= 1.5)
+        if defer_probes:
+            sample["optional_probes_deferred"] = True
         if PSUTIL_AVAILABLE:
             cpu_measurement_index = int(getattr(self, "_performance_cpu_measurement_count", 0) or 0)
             sample["system_cpu_measurement_warmup"] = cpu_measurement_index == 0
@@ -680,7 +691,7 @@ class SmoothnessDiagnosticsMixin:
                     getattr(self, "_performance_high_cpu_last_snapshot_perf", 0.0) or 0.0
                 )
                 if (
-                    consecutive >= 5
+                    not defer_probes and consecutive >= 5
                     and snapshot_count < 3
                     and now_perf - last_snapshot_perf >= 20.0
                 ):
@@ -711,7 +722,7 @@ class SmoothnessDiagnosticsMixin:
         except Exception:
             pass
 
-        if now_perf - float(self._last_gpu_sample_perf or 0.0) >= 15.0:
+        if not defer_probes and now_perf - float(self._last_gpu_sample_perf or 0.0) >= 15.0:
             self._last_gpu_sample_perf = now_perf
             sample["nvidia_gpu"] = self._nvidia_smi_snapshot()
         return sample
@@ -820,7 +831,7 @@ class SmoothnessDiagnosticsMixin:
         previous = None
 
         for sample in samples:
-            pid_key = str(sample.get("ffmpeg_pid"))
+            pid_key = (sample.get("ffmpeg_pid"), sample.get("segment_index"), sample.get("segment_path"))
             proc = per_process.setdefault(pid_key, {
                 "ffmpeg_pid": sample.get("ffmpeg_pid"),
                 "segment_path": sample.get("segment_path"),
@@ -833,6 +844,14 @@ class SmoothnessDiagnosticsMixin:
             })
             proc["sample_count"] += 1
             proc["last_sample"] = sample
+            first = proc["first_sample"]
+            if all(row.get(k) is not None for row in (sample, first)
+                   for k in ("perf_counter", "out_time_seconds")):
+                elapsed = sample["perf_counter"] - first["perf_counter"]
+                progress = sample["out_time_seconds"] - first["out_time_seconds"]
+                lag = round(max(0.0, elapsed - progress), 6)
+                proc["end_progress_lag_seconds"] = lag
+                proc["max_progress_lag_seconds"] = max(lag, proc.get("max_progress_lag_seconds", 0))
             try:
                 proc["max_dup_frames"] = max(proc["max_dup_frames"], int(sample.get("dup_frames") or 0))
                 proc["max_drop_frames"] = max(proc["max_drop_frames"], int(sample.get("drop_frames") or 0))
@@ -875,6 +894,7 @@ class SmoothnessDiagnosticsMixin:
                 previous is not None
                 and previous.get("ffmpeg_pid") == sample.get("ffmpeg_pid")
                 and previous.get("segment_path") == sample.get("segment_path")
+                and previous.get("segment_index") == sample.get("segment_index")
             )
             if same_process_as_previous:
                 try:
@@ -949,6 +969,8 @@ class SmoothnessDiagnosticsMixin:
             "cadence_counter_change_events_count": len(cadence_counter_changes),
             "cadence_counter_change_events_first_200": cadence_counter_changes[:200],
             "possible_progress_stalls_count": len(stalls),
+            "unchanged_frame_intervals": sum(row["frame_delta"] == 0 for row in stalls),
+            "slower_but_advancing_intervals": sum((row["frame_delta"] or 0) > 0 for row in stalls),
             "possible_progress_stalls_first_200": stalls[:200],
             "speed_below_0_95_count": len(low_speed_samples),
             "speed_below_0_95_first_200": low_speed_samples[:200],

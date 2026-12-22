@@ -130,3 +130,7 @@ v102 acceptance: 65/65 twice, 12 targeted tests, 120 repeated executions, hidden
 Restart result belongs to a one-shot token capturing generation, recording session, result queue and GUI thread. Worker retains primary outcome and publishes token after bounded queue retries return; the queue is a hint, not independent authority. Specialized poll and common GUI pump claim the same token; retirement precedes timer cancellation and identity is rechecked afterward. Old generation/session/queue and non-GUI claims are rejected; true exit retires ownership. No worker Tk calls, protected media/start/close/commit unchanged. A functioning common GUI pump or explicit GUI-thread invocation is required when the specialized scheduler fails; native hangs and total loss of all GUI scheduling without a reachable invocation remain open. Physical devices NOT_VERIFIED.
 
 v103 acceptance: 66/66 twice, 15 targeted tests, 150 repeated executions, hidden Tk restart delivery 6/6 and isolated frozen GUI 10/10. Physical devices NOT_VERIFIED. Evidence: work/v103-build-piuosdas/FINAL_ACCEPTANCE.json.
+
+## v105 — доставка результата запуска
+
+Общий цикл `process_hotkey_actions` проверяет также однократный ответ `_segment_launch`. Поток не регистрирует callbacks Tk. GUI освобождает очередь перед продолжением и проверяет сессию. При ошибке запуска потока право входа отзывается только до фактического начала работы. Подробнее в [контракте записи](recording.md).

@@ -45,7 +45,7 @@ class ProcessMixin:
         first_frame_timeout_seconds=12.0,
         stall_seconds=6.0,
     ):
-        if str(capture_backend or "").strip().lower() != "ddagrab":
+        if str(capture_backend or "").strip().lower() not in ("ddagrab", "gdigrab"):
             return {"status": "not_applicable", "stalled_for_seconds": None}
         try:
             now_value = float(now_perf)
@@ -217,63 +217,78 @@ class ProcessMixin:
         def worker():
             scan_tail = ""
             signal_sent = False
-            last_flush_perf = 0.0
+            # Ошибка необязательного файла не должна остановить чтение PIPE.
+            def close_log(handle):
+                try:
+                    handle.close()
+                except OSError as exc:
+                    gui_dispatch.report_error(self, "ffmpeg_stderr_log.close", exc)
+
+            stderr_log = None
             try:
-                # Бинарный append сохраняет stderr побайтно, включая исходные
-                # CR/LF и возможную локальную кодировку FFmpeg. Декодирование
-                # ниже используется только для поиска ASCII DXGI-маркера.
-                with open(log_path, "ab", buffering=0) as stderr_log:
-                    read_chunk = getattr(stream, "read1", stream.read)
-                    while True:
-                        raw = read_chunk(4096)
-                        if not raw:
-                            break
-                        if isinstance(raw, bytes):
-                            raw_bytes = raw
-                            text = raw.decode("utf-8", errors="replace")
-                        else:
-                            text = str(raw)
-                            raw_bytes = text.encode("utf-8", errors="replace")
-                        stderr_log.write(raw_bytes)
+                try:
+                    stderr_log = open(log_path, "ab", buffering=0)
+                except (OSError, ValueError, TypeError) as exc:
+                    gui_dispatch.report_error(self, "ffmpeg_stderr_log.open", exc)
+                read_chunk = getattr(stream, "read1", stream.read)
+                while True:
+                    raw = read_chunk(4096)
+                    if not raw:
+                        break
+                    if isinstance(raw, bytes):
+                        raw_bytes = raw
+                        text = raw.decode("utf-8", errors="replace")
+                    else:
+                        text = str(raw)
+                        raw_bytes = text.encode("utf-8", errors="replace")
+                    if stderr_log is not None:
+                        try:
+                            if stderr_log.write(raw_bytes) != len(raw_bytes):
+                                raise OSError("Неполная запись журнала FFmpeg")
+                        except (OSError, ValueError) as exc:
+                            failed, stderr_log = stderr_log, None
+                            close_log(failed)
+                            gui_dispatch.report_error(self, "ffmpeg_stderr_log.write", exc)
 
-                        combined = scan_tail + text
-                        # Нужен для точной классификации мгновенного startup
-                        # failure: fallback захвата не должен скрывать ошибки
-                        # FFmpeg CLI/NVENC.
+                    combined = scan_tail + text
+                    # Нужен для точной классификации мгновенного startup
+                    # failure: fallback захвата не должен скрывать ошибки
+                    # FFmpeg CLI/NVENC.
+                    if (session_id == self.recording_session_id
+                            and process_generation == self.recording_process_generation):
                         self.current_ffmpeg_stderr_tail = combined[-4000:]
-                        classification = self.classify_ffmpeg_capture_stderr(
-                            combined,
-                            capture_backend,
-                        )
-                        if classification and not signal_sent:
-                            detected_perf = time.perf_counter()
-                            signal = {
-                                "kind": classification,
-                                "recording_session_id": session_id,
-                                "segment_index": segment_index,
-                                "segment_path": str(segment_path),
-                                "capture_backend": str(capture_backend),
-                                "process_generation": int(process_generation),
-                                "ffmpeg_pid": ffmpeg_pid,
-                                "detected_perf": detected_perf,
-                                "detected_at": datetime.now().isoformat(timespec="milliseconds"),
-                                "stderr_excerpt": combined[-600:],
-                            }
-                            try:
-                                signal_queue.put_nowait(signal)
-                                signal_sent = True
-                            except queue.Full:
-                                self.log_message(
-                                    "Capture signal queue is full; DXGI access-lost signal was not queued."
-                                )
+                    classification = self.classify_ffmpeg_capture_stderr(
+                        combined,
+                        capture_backend,
+                    )
+                    if classification and not signal_sent:
+                        detected_perf = time.perf_counter()
+                        signal = {
+                            "kind": classification,
+                            "recording_session_id": session_id,
+                            "segment_index": segment_index,
+                            "segment_path": str(segment_path),
+                            "capture_backend": str(capture_backend),
+                            "process_generation": int(process_generation),
+                            "ffmpeg_pid": ffmpeg_pid,
+                            "detected_perf": detected_perf,
+                            "detected_at": datetime.now().isoformat(timespec="milliseconds"),
+                            "stderr_excerpt": combined[-600:],
+                        }
+                        try:
+                            signal_queue.put_nowait(signal)
+                            signal_sent = True
+                        except queue.Full:
+                            self.log_message(
+                                "Capture signal queue is full; DXGI access-lost signal was not queued."
+                            )
 
-                        scan_tail = combined[-256:]
-                        now_perf = time.perf_counter()
-                        if classification or now_perf - last_flush_perf >= 1.0:
-                            stderr_log.flush()
-                            last_flush_perf = now_perf
+                    scan_tail = combined[-256:]
             except Exception as exc:
                 self.log_exception("ffmpeg_stderr_reader", exc)
+            finally:
+                if stderr_log is not None:
+                    close_log(stderr_log)
 
         thread = threading.Thread(
             target=worker,
@@ -351,7 +366,7 @@ class ProcessMixin:
             )
         return selected
 
-    def _request_ddagrab_capture_recovery(
+    def _request_capture_recovery(
         self,
         process,
         video_health,
@@ -379,7 +394,7 @@ class ProcessMixin:
         details.update(dict(extra_details or {}))
         if attempts >= self.MAX_CAPTURE_RECOVERY_ATTEMPTS:
             exhausted_reason = (
-                "ddagrab не удалось восстановить после нескольких последовательных "
+                f"{self.recording_capture_backend} не удалось восстановить после нескольких последовательных "
                 "попыток. Сохраняю доступные сегменты."
             )
             self.recording_failure_reason = exhausted_reason
@@ -565,7 +580,7 @@ class ProcessMixin:
                 "Недоступный интервал будет дополнен стоп-кадром при сохранении. "
                 "После возврата обычного рабочего стола захват продолжится в новом сегменте."
             )
-            self._request_ddagrab_capture_recovery(
+            self._request_capture_recovery(
                 process,
                 {
                     "status": "dxgi_access_lost",
@@ -605,13 +620,13 @@ class ProcessMixin:
 
             if video_health.get("status") in {"first_frame_timeout", "frame_stalled"}:
                 reason = (
-                    "ddagrab перестал отдавать новые видеокадры; текущий сегмент "
+                    f"{self.recording_capture_backend} перестал отдавать новые видеокадры; текущий сегмент "
                     "закрывается, запись продолжится в новом сегменте."
                 )
-                self._request_ddagrab_capture_recovery(
+                self._request_capture_recovery(
                     process,
                     video_health,
-                    "ddagrab_video_stall",
+                    f"{self.recording_capture_backend}_video_stall",
                     "recording_video_frames_stalled",
                     reason,
                     extra_details={
@@ -654,6 +669,28 @@ class ProcessMixin:
                 )
 
             coreaudio_recorder = getattr(self, "current_python_loopback_recorder", None)
+            tracks = getattr(self, "live_audio_tracks", None)
+            for track in (list(tracks.values()) if tracks else [coreaudio_recorder]):
+                finished = getattr(track, "finished", None)
+                if (finished is None or not finished.is_set() or not getattr(track, "error", None)
+                        or getattr(track, "error_reported", False)):
+                    continue
+                track.error_reported = True
+                self._reported_loopback_error = track
+                source = getattr(track, "source", "system")
+                label = "Микрофон" if source == "mic" else "Системный звук"
+                self.mark_system_audio_incomplete(
+                    f"Захват звука остановился с ошибкой: {track.error}", source=source)
+                for name, message in (
+                    ("status_var", f"{label} недоступен. Запись видео продолжается."),
+                    ("rec_indicator_var", "● Ошибка звука"),
+                ):
+                    try:
+                        getattr(self, name).set(message)
+                    except Exception as exc:
+                        gui_dispatch.report_error(self, "watchdog." + name, exc)
+            if tracks:
+                coreaudio_recorder = max(tracks.values(), key=lambda t: t.output_sample_rate or 48000)
             coreaudio_rollover_seconds = self.calculate_coreaudio_segment_rollover_seconds(
                 getattr(coreaudio_recorder, "output_sample_rate", None),
                 maximum_seconds=self.COREAUDIO_SEGMENT_ROLLOVER_SECONDS,
@@ -744,6 +781,12 @@ class ProcessMixin:
         with self.child_processes_lock:
             if getattr(self, "_process_shutdown_started", False):
                 raise RuntimeError("Process registry is shutting down")
+            # A preview can be cancelled during diagnostics or while waiting
+            # for the registry lock. Do not start it behind a recording.
+            preview_cancel = kwargs.pop("preview_cancel", None)
+            if preview_cancel is not None and (preview_cancel.is_set() or self.is_starting
+                                                or self.is_recording or self.is_finalizing or self._exiting):
+                return None
             process = subprocess.Popen(command, **kwargs)
             self.child_processes.add(process)
             if metadata is not None:
@@ -845,7 +888,7 @@ class ProcessMixin:
                 gui_dispatch.report_error(self, "subprocess_popen_finish_log", exc)
 
     def start_managed_process(self, command, **kwargs):
-        """Spawn and register a child; optional diagnostics cannot prevent handle delivery."""
+        """Register a child. Only an explicitly cancellable preview may return None before spawn."""
         expected_returncodes = kwargs.pop("expected_returncodes", (0,))
         try:
             expected_returncodes = tuple(int(code) for code in expected_returncodes)
@@ -913,6 +956,8 @@ class ProcessMixin:
             optional("subprocess_popen_failed_problem_log", lambda: self.append_problem_error(
                 "subprocess_popen_failed", error_details))
             raise
+        if process is None:
+            return None
         optional("subprocess_popen_started_log", lambda: self.diagnostic_log("subprocess_popen_started", {
             "process_log_id": process_log_id,
             "pid": getattr(process, "pid", None),

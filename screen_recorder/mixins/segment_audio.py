@@ -1,6 +1,7 @@
 import math
 from ..shared import *
-from ..components.audio_loopback import WasapiLoopbackWaveRecorder
+from .recording_session import _SegmentLog
+from ..components.live_audio import FFmpegAudioTrack, LiveAudioTrack
 
 
 class SegmentAudioMixin:
@@ -225,9 +226,46 @@ class SegmentAudioMixin:
                     pass
         return report
 
-    def mark_system_audio_incomplete(self, details, segment=None):
+    def _audio_requested(self, mic_only=False):
+        if not mic_only and getattr(self, "python_loopback_audio_segments", None):
+            return True
+        settings = getattr(self, "recording_settings_snapshot", None) or {}
+        keys = ("mic_device",) if mic_only else ("mic_device", "system_device")
+        return any(settings.get(k) and settings[k] != NO_AUDIO for k in keys)
+
+    def _check_requested_audio(self, segment, timing, *, mic_only=False, present=None):
+        """Проверяем до amix/apad. Добавленная тишина не доказывает наличие записи."""
+        if not self._audio_requested(mic_only):
+            return
+        if present is None:
+            present = (timing.get("audio_stream_index") is not None
+                       if timing else self.media_has_audio_stream(segment))
+        source = "Микрофон" if mic_only else "Звук"
+        timing = timing or {}
+        video_end, audio_end = timing.get("video_end"), timing.get("audio_end")
+        delay = (timing.get("audio_start") or 0) - (timing.get("video_start") or 0)
+        if not present:
+            message = f"{source} включён, но аудиодорожка отсутствует."
+        elif video_end is None or audio_end is None:
+            message = f"{source} записан, но полноту дорожки проверить не удалось."
+        elif video_end - audio_end > 0.25:
+            message = f"{source} обрывается за {video_end - audio_end:.2f} с до конца видео."
+        elif delay > 0.10:
+            message = f"{source} начинается на {delay:.2f} с позже видео."
+        else:
+            return
+        existing = getattr(self, "recording_failure_reason", None) or ""
+        if message not in existing:
+            self.recording_failure_reason = f"{existing}\n{message}".strip()
+        self.problem_log_event("recording_audio_incomplete", {
+            "segment": str(segment), "message": message,
+            "mic_only": mic_only, "video_end": video_end, "audio_end": audio_end,
+        }, level="WARN")
+
+    def mark_system_audio_incomplete(self, details, segment=None, *, source="system"):
         details = str(details or "неизвестная ошибка CoreAudio").strip()
-        reason = f"Системный звук записан не полностью: {details}"
+        label = "Микрофон" if source == "mic" else "Системный звук"
+        reason = f"{label} записан не полностью: {details}"
         existing = str(getattr(self, "recording_failure_reason", "") or "").strip()
         if reason not in existing:
             self.recording_failure_reason = f"{existing}\n{reason}".strip() if existing else reason
@@ -279,66 +317,70 @@ class SegmentAudioMixin:
             return True
         return False
 
-    def start_python_loopback_for_segment(self, segment_path):
-        system = self.normalize_saved_audio_choice(self.system_device_var.get(), "system")
-        role = "communications" if system == SYSTEM_AUDIO_COMMUNICATION else "console"
-        volume = max(0, int(self.system_volume_var.get())) / 100.0
-        wav_path = Path(segment_path).with_suffix(".system_loopback.wav")
-        try:
-            if self.log_handle:
-                self.log_handle.write(f"python_coreaudio_loopback_start={wav_path}, role={role}, volume={volume}\n")
-                self.log_handle.flush()
-        except Exception:
-            pass
-        recorder = WasapiLoopbackWaveRecorder(
-            wav_path,
-            role=role,
-            volume=volume,
-            log_callback=self.log_message,
-        )
-        # Важно: CoreAudio loopback должен вести свою шкалу времени от фактического
-        # старта сегмента, а не от клика по кнопке «Запись». Иначе при включённом
-        # отсчёте 3-2-1 WAV начинался бы с лишней тишины и системный звук уезжал бы
-        # относительно видео.
-        loopback_start_perf = time.perf_counter()
-        recorder.start(startup_wait=0.0, start_perf=loopback_start_perf)
-        try:
-            if self.log_handle:
-                self.log_handle.write("python_coreaudio_loopback_start_wait=0.0s\n")
-                self.log_handle.flush()
-        except Exception:
-            pass
-        self.current_python_loopback_recorder = recorder
+    def start_segment_audio(self, segment_path):
+        """Tk thread. An empty set still permits the first unmute mid-segment."""
+        self.live_audio_tracks = {}
         self.current_python_loopback_segment = Path(segment_path)
-        self.current_python_loopback_path = wav_path
-        self.python_loopback_audio_segments[str(Path(segment_path))] = wav_path
-        segment_key = str(Path(segment_path))
-        self.python_loopback_sync_metadata[segment_key] = {
-            "status": "recording",
-            "segment_path": segment_key,
-            "wav_path": str(wav_path),
-            "role": role,
-            "loopback_capture_start_perf": round(float(recorder.capture_start_perf), 6),
-            "video_capture_start_perf": None,
-            "sync_plan": self.build_python_loopback_sync_plan(None, None),
-            "alignment_applied": False,
-            "endpoint_invalidations": 0,
-            "reconnect_attempts": 0,
-            "reconnect_successes": 0,
-            "recovery_path_exercised": False,
+        self.python_loopback_sync_metadata[str(segment_path)] = {
+            "segment_path": str(segment_path), "live_audio": True, "status": "silent",
         }
-        self.write_python_loopback_audio_sync_report()
-        self.problem_log_event("python_loopback_capture_started", {
-            "segment_path": segment_key,
-            "wav_path": wav_path,
-            "role": role,
-            "loopback_capture_start_perf": round(float(recorder.capture_start_perf), 6),
-            "timeline_policy": "record early if needed, then trim/delay against ffmpeg first-real-frame monotonic anchor",
-        })
+        for spec in self.collect_audio_sources(for_live_capture=True):
+            self._open_live_track(spec)
+
+    def set_recording_audio(self, source, enabled):
+        """Tk thread. No worker opens a device based on a later Tk value."""
+        if self.is_paused:
+            return  # the next segment snapshots the new selection
+        tracks = getattr(self, "live_audio_tracks", None)
+        if tracks is None:
+            raise RuntimeError("Аудиозапись этого сегмента уже завершена.")
+        track = tracks.get(source)
+        if track is not None:
+            if enabled and track.error is not None:
+                raise RuntimeError(f"Источник недоступен. Повторите после паузы. {track.error}")
+            track.set_enabled(enabled)
+        elif enabled:
+            for spec in self.collect_audio_sources(for_live_capture=True):
+                if spec[0].startswith(source):
+                    self._open_live_track(spec)
+                    return
+            raise RuntimeError("Не найден выбранный источник звука.")
+
+    def _open_live_track(self, spec):
+        kind, device, percent = spec
+        source = "mic" if kind.startswith("mic") else "system"
+        segment = self.current_python_loopback_segment
+        path = segment.with_suffix(".microphone.wav" if source == "mic" else ".system_loopback.wav")
+        volume = max(0, int(percent)) / 100
+        if kind == "system_python_loopback":
+            role = "communications" if device == SYSTEM_AUDIO_COMMUNICATION else "console"
+            track = LiveAudioTrack(path, source, role=role, volume=volume, log_callback=self.log_message)
+        else:
+            ffmpeg = self.ffmpeg_path
+            def command():
+                # Driver enumeration may block. The input name and volume are
+                # frozen here, all device resolution stays in the worker.
+                args = self.build_audio_input_args(kind, device, for_meter=True)
+                return [ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostats",
+                        "-probesize", "32", *args, "-map", "0:a:0", "-af",
+                        self._audio_source_filter(kind, volume), "-ar", "48000", "-ac", "2",
+                        "-c:a", "pcm_s16le", "-f", "s16le", "-flush_packets", "1", "pipe:1"]
+            track = FFmpegAudioTrack(path, source, self, command)
+        track.start(startup_wait=0.0, start_perf=time.perf_counter())
+        self.live_audio_tracks[source] = track
+        self.current_python_loopback_recorder = self.live_audio_tracks.get("system", track)
+        self.current_python_loopback_path = self.current_python_loopback_recorder.output_path
+        metadata = self.python_loopback_sync_metadata[str(segment)]
+        metadata.update(status="recording", sources=list(self.live_audio_tracks))
         try:
-            self.status_var.set("Системный звук пишется напрямую через Windows CoreAudio loopback.")
-        except Exception:
-            pass
+            self.problem_log_event("recording_audio_started", {
+                "segment_path": segment, "wav_path": path, "source": source, "kind": kind,
+            })
+        except Exception as exc:
+            # The track is already sampling. A logger failure must never
+            # roll the switch back to "off" while the gate is open.
+            from ..gui_dispatch import report_error
+            report_error(self, "recording_audio_started", exc)
 
     def persist_loopback_recovery_anchor(self, segment, wav_path, metadata):
         """Single stop-worker owns this sidecar; it survives disabled diagnostic logs."""
@@ -358,10 +400,13 @@ class SegmentAudioMixin:
         try:
             atomic_write_text(Path(wav_path).with_suffix(".sync.json"),
                               json.dumps(payload, ensure_ascii=False, indent=2))
+            self.remember_recording_artifact(Path(wav_path).with_suffix(".sync.json"))
         except Exception as exc:
             self.log_exception("persist_loopback_recovery_anchor", exc)
 
     def stop_python_loopback_for_current_segment(self):
+        tracks = getattr(self, "live_audio_tracks", None)
+        self.live_audio_tracks = None
         recorder = self.current_python_loopback_recorder
         wav_path = self.current_python_loopback_path
         segment = self.current_python_loopback_segment
@@ -371,14 +416,41 @@ class SegmentAudioMixin:
         if recorder is None:
             return None
 
-        segment_key = str(Path(segment)) if segment is not None else None
-        metadata = None
-        if segment_key:
-            metadata = self.python_loopback_sync_metadata.setdefault(segment_key, {
-                "segment_path": segment_key,
-                "wav_path": str(wav_path) if wav_path else None,
-            })
+        metadata = self.python_loopback_sync_metadata.setdefault(str(segment), {
+            "segment_path": str(segment), "wav_path": str(wav_path),
+        })
+        if not tracks:
+            return self._finish_audio_track(recorder, segment, wav_path, metadata)
+        # Signal both before waiting for either worker. Keep the two independent
+        # first-sample anchors, including when a source started much later.
+        for track in tracks.values():
+            track.request_stop()
+        valid = []
+        for source, track in tracks.items():
+            item = {"source": source, "role": track.role,
+                    "segment_path": str(segment), "wav_path": str(track.output_path)}
+            path = self._finish_audio_track(track, segment, track.output_path, item)
+            if path:
+                valid.append(item)
+        if not valid:
+            self.python_loopback_audio_segments.pop(str(segment), None)
+            metadata["status"] = "incomplete"
+            return None
+        primary = valid[0]
+        incomplete = (metadata.get("status") == "incomplete" or len(valid) != len(tracks)
+                      or any(item["status"] == "incomplete" for item in valid))
+        metadata.update(primary)
+        if incomplete:
+            metadata["status"] = "incomplete"
+        if len(valid) == 2:
+            metadata["second_track"] = valid[1]
+        wav_path = Path(primary["wav_path"])
+        self.python_loopback_audio_segments[str(segment)] = wav_path
+        self.write_python_loopback_audio_sync_report()
+        return wav_path
 
+    def _finish_audio_track(self, recorder, segment, wav_path, metadata):
+        segment_key = str(segment) if segment is not None else None
         stop_error = None
         finished = False
         try:
@@ -508,14 +580,14 @@ class SegmentAudioMixin:
         # Use the same observed size as the mapping decision above.
         if stop_error is not None:
             self.mark_system_audio_incomplete(
-                f"CoreAudio loopback остановился с ошибкой: {stop_error}",
-                segment=segment,
+                f"Захват звука остановился с ошибкой: {stop_error}",
+                segment=segment, source=metadata.get("source", "system"),
             )
             return wav_path if finished and size > 44 else None
         if not finished or size <= 44:
             self.mark_system_audio_incomplete(
                 f"WAV не был корректно завершён: {wav_path}, finished={finished}, size={size}",
-                segment=segment,
+                segment=segment, source=metadata.get("source", "system"),
             )
             return None
         return wav_path
@@ -579,18 +651,58 @@ class SegmentAudioMixin:
             f"FFmpeg не проверил аудиодорожку {path}: {(result.stderr or '').strip()}"
         )
 
+    def _audio_mux_args(self, tracks, embedded=False):
+        """One audio encode for normal saving and recovery. No change to video."""
+        inputs = []
+        filters = []
+        labels = []
+        if embedded:
+            filters.append("[0:a:0]aresample=48000:async=1:first_pts=0,"
+                           "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a0]")
+            labels.append("[a0]")
+        for index, (path, plan) in enumerate(tracks, 1):
+            inputs.extend(["-i", str(path)])
+            labels.append(f"[a{index}]")
+            filters.append(f"[{index}:a:0]{self.build_python_loopback_audio_filter(plan)}{labels[-1]}")
+        if len(labels) > 1:
+            filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:"
+                           "dropout_transition=0:normalize=0,alimiter=limit=0.95,apad[out]")
+        else:
+            filters.append(f"{labels[0]}apad[out]")
+        return inputs + ["-filter_complex", ";".join(filters), "-map", "0:v:0", "-map", "[out]"]
+
+    def _add_silent_audio(self, segment):
+        output = segment.with_name(segment.stem + "_silent" + segment.suffix)
+        command = [self.ffmpeg_path, "-n", "-nostdin", "-hide_banner", "-loglevel", "error",
+                   "-i", str(segment), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                   "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+                   "-b:a", self.get_recording_audio_bitrate_safe(), "-shortest", str(output)]
+        result = self.run_managed_process(command, capture_output=True, text=True, timeout=1800,
+                                          creationflags=self.creation_flags())
+        if result.returncode:
+            raise RuntimeError(f"Не удалось сохранить участок без звука. {result.stderr}")
+        self.validate_media_file(output, label="сегмент с выключенным звуком")
+        return output
+
     def prepare_segments_with_python_loopback_audio(self, segments):
         prepared = []
         for segment in segments:
             wav_path = self.python_loopback_audio_segments.get(str(Path(segment)))
             if not wav_path:
-                prepared.append(segment)
+                metadata = getattr(self, "python_loopback_sync_metadata", {}).get(str(segment), {})
+                if metadata.get("live_audio") and self.python_loopback_audio_segments:
+                    # If other segments carry audio, concat needs a track even
+                    # when the user explicitly muted this entire segment.
+                    prepared.append(self._add_silent_audio(Path(segment)))
+                else:
+                    prepared.append(segment)
                 continue
             if not Path(wav_path).is_file() or Path(wav_path).stat().st_size <= 44:
                 raise RuntimeError(
                     f"Обязательный системный звук отсутствует или пуст: {wav_path}. "
                     "Сохранение остановлено; исходные сегменты оставлены для восстановления."
                 )
+            self.remember_recording_artifact(wav_path)
             mixed_path = Path(segment).with_name(Path(segment).stem + "_with_system_audio" + Path(segment).suffix)
             try:
                 self.mix_python_loopback_audio_into_segment(Path(segment), Path(wav_path), mixed_path)
@@ -616,6 +728,12 @@ class SegmentAudioMixin:
             "wav_path": str(wav_path),
         })
         sync_plan = dict(metadata.get("sync_plan") or self.build_python_loopback_sync_plan(None, None))
+        if metadata.get("live_audio"):
+            plans = [sync_plan]
+            if metadata.get("second_track"):
+                plans.append(metadata["second_track"]["sync_plan"])
+            if any(plan.get("status") == "unknown_missing_monotonic_anchor" for plan in plans):
+                raise RuntimeError("Нет надёжной привязки звука к первому кадру. Исходники сохранены.")
         loopback_filter = self.build_python_loopback_audio_filter(sync_plan)
         mix_timeout_seconds = self.calculate_python_loopback_mix_timeout(None, None)
 
@@ -627,6 +745,9 @@ class SegmentAudioMixin:
             source_video_timing = self.probe_av_stream_timing(segment_path) or {}
         except Exception as exc:
             source_video_timing = {"probe_error": repr(exc)}
+        if not metadata.get("live_audio"):
+            self._check_requested_audio(segment_path, source_video_timing,
+                                        mic_only=True, present=has_segment_audio)
         try:
             source_loopback_duration = self.get_media_duration(wav_path)
         except Exception as exc:
@@ -686,7 +807,7 @@ class SegmentAudioMixin:
                     f"video={float(video_duration_before):.3f} с, "
                     f"audio={max(float(value) for value in (source_audio_duration, source_loopback_duration) if value is not None):.3f} с."
                 )
-            if source_loopback_duration is not None and trim_seconds >= max(0.0, float(source_loopback_duration) - 0.25):
+            if source_loopback_duration is not None and trim_seconds >= float(source_loopback_duration):
                 raise RuntimeError(
                     "Рассчитанная обрезка начала CoreAudio исчерпывает WAV: "
                     f"trim={trim_seconds:.3f} с, wav={float(source_loopback_duration):.3f} с."
@@ -694,12 +815,13 @@ class SegmentAudioMixin:
             if self.is_python_loopback_duration_incomplete(
                 video_duration_before,
                 effective_loopback_timeline_duration,
+                0.25 if metadata.get("live_audio") else 1.0,
             ):
                 shortfall = float(video_duration_before) - float(effective_loopback_timeline_duration)
                 self.mark_system_audio_incomplete(
                     f"выровненная шкала WAV короче видео на {shortfall:.3f} с "
                     f"({effective_loopback_timeline_duration:.3f} с против {video_duration_before:.3f} с)",
-                    segment=segment_path,
+                    segment=segment_path, source=metadata.get("source", "system"),
                 )
             metadata.update({
                 "source_video_timing": source_video_timing,
@@ -736,64 +858,27 @@ class SegmentAudioMixin:
                 "sync_plan": sync_plan,
             }, level="WARN")
 
-        command = [
-            self.ffmpeg_path,
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "warning",
-            "-i",
-            str(segment_path),
-            "-i",
-            str(wav_path),
-        ]
-        if has_segment_audio:
-            command += [
-                "-filter_complex",
-                "[0:a:0]aresample=48000:async=1:first_pts=0,"
-                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a0];"
-                f"[1:a:0]{loopback_filter}[a1];"
-                "[a0][a1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
-                "alimiter=limit=0.95,apad[aout]",
-                "-map",
-                "0:v:0",
-                "-map",
-                "[aout]",
-                "-c:v",
-                "copy",
-                "-c:a",
-                "aac",
-                "-b:a",
-                audio_bitrate,
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                "-shortest",
-            ]
-        else:
-            command += [
-                "-map",
-                "0:v:0",
-                "-map",
-                "1:a:0",
-                "-c:v",
-                "copy",
-                "-af",
-                f"{loopback_filter},apad",
-                "-c:a",
-                "aac",
-                "-b:a",
-                audio_bitrate,
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                "-shortest",
-            ]
-        command += [str(output_path)]
+        tracks = [(wav_path, sync_plan)]
+        second = metadata.get("second_track")
+        if second:
+            path = Path(second["wav_path"])
+            self.remember_recording_artifact(path)
+            plan = second["sync_plan"]
+            duration = float(self.get_media_duration(path))
+            effective = duration - plan["trim_loopback_start_seconds"] + plan["delay_loopback_start_seconds"]
+            video_seconds = source_video_timing.get("video_duration")
+            if duration <= plan["trim_loopback_start_seconds"] or self.is_segment_video_capture_truncated(video_seconds, effective):
+                raise RuntimeError("Вторая звуковая дорожка не соответствует видео. Исходники сохранены.")
+            if self.is_python_loopback_duration_incomplete(video_seconds, effective, 0.25):
+                self.mark_system_audio_incomplete("Вторая дорожка прервалась до конца видео.",
+                                                  segment=segment_path, source=second["source"])
+            tracks.append((path, plan))
+        command = [self.ffmpeg_path, "-y", "-hide_banner", "-loglevel", "warning", "-i", str(segment_path)]
+        command += self._audio_mux_args(tracks, embedded=has_segment_audio)
+        command += ["-c:v", "copy", "-c:a", "aac", "-b:a", audio_bitrate,
+                    "-ar", "48000", "-ac", "2", "-shortest", str(output_path)]
         log_path = self.get_current_recording_log_path()
-        with open(log_path, "a", encoding="utf-8", errors="ignore") as log:
+        with _SegmentLog(self, log_path) as log:
             log.write("\n\n--- MIX PYTHON COREAUDIO LOOPBACK ---\n")
             log.write(self.command_to_log_text(command) + "\n")
             log.flush()
@@ -857,7 +942,8 @@ class SegmentAudioMixin:
                 "-v",
                 "error",
                 "-show_entries",
-                "format=duration:stream=index,codec_type,start_time,duration,duration_ts,time_base:stream_tags=DURATION",
+                "format=duration:stream=index,codec_type,codec_name,profile,start_time,duration,"
+                "duration_ts,time_base,sample_rate,channels:stream_tags=DURATION",
                 "-of",
                 "json",
                 str(path),
@@ -915,6 +1001,16 @@ class SegmentAudioMixin:
         audio_duration = duration_from_stream(audio) if audio else None
         return {
             "video_stream_index": video.get("index"),
+            "video_codec": video.get("codec_name"),
+            "audio_codec": (audio or {}).get("codec_name"),
+            "aac_tail_copy_eligible": bool(
+                len(streams) == 2 and audio and video.get("codec_name") in ("h264", "hevc")
+                and audio.get("codec_name") == "aac" and audio.get("profile") == "LC"
+                and audio.get("channels") == 2
+                and str(audio.get("sample_rate")) == "48000"
+                and to_float(video.get("start_time")) == to_float(audio.get("start_time")) == 0
+                and duration_from_stream(video) is not None
+            ),
             "audio_stream_index": audio.get("index") if audio else None,
             "video_start": video_start,
             "video_duration": video_duration,
@@ -929,6 +1025,7 @@ class SegmentAudioMixin:
         prepared = []
         for segment in segments:
             timing = self.probe_av_stream_timing(segment)
+            self._check_requested_audio(segment, timing)
             if not timing or timing.get("audio_stream_index") is None:
                 prepared.append(segment)
                 continue
@@ -940,6 +1037,13 @@ class SegmentAudioMixin:
                 prepared.append(segment)
                 continue
 
+            # Остаток до одного AAC-пакета не должен накапливаться на стыках.
+            if (len(segments) == 1 and timing.get("aac_tail_copy_eligible") and end_gap is not None
+                    and -0.25 <= end_gap < -0.08 and Path(segment).suffix.lower() == ".mp4"):
+                trimmed = self._copy_short_aac_tail(Path(segment), timing)
+                if trimmed is not None:
+                    prepared.append(trimmed)
+                    continue
             aligned_path = Path(segment).with_name(Path(segment).stem + "_av_aligned" + Path(segment).suffix)
             self.align_segment_audio_to_video(Path(segment), aligned_path, timing)
             self.validate_media_file(aligned_path, label="сегмент с выровненным звуком")
@@ -963,6 +1067,48 @@ class SegmentAudioMixin:
             })
             prepared.append(aligned_path)
         return prepared
+
+    def _copy_short_aac_tail(self, source, timing):
+        """Ограничение -t действует только на второй вход (звук). Видео целиком."""
+        packets = getattr(self, "_validated_video_packets", {})
+        before = packets.get(source)
+        if not before:
+            return None
+        output = source.with_name(source.stem + "_av_trimmed.mp4")
+        command = [
+            self.ffmpeg_path, "-nostdin", "-n", "-v", "error", "-xerror",
+            "-i", str(source), "-t", f"{timing['video_duration']:.9f}", "-i", str(source),
+            "-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
+            "-video_track_timescale", str(self.MP4_VIDEO_TRACK_TIMESCALE),
+        ]
+        if timing["video_codec"] == "hevc":
+            command += ["-tag:v", "hvc1"]
+        command.append(str(output))
+        try:
+            result = self.run_managed_process(
+                command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                encoding="utf-8", errors="replace", timeout=600, creationflags=self.creation_flags(),
+            )
+            if result.returncode or (result.stderr or "").strip():
+                raise RuntimeError((result.stderr or "FFmpeg failed")[-500:])
+            self.validate_media_file(output, label="сегмент после копирования AAC")
+            after = self.probe_av_stream_timing(output)
+            if not (after and after.get("aac_tail_copy_eligible")
+                    and after["video_codec"] == timing["video_codec"]
+                    and packets.get(output) == before
+                    and abs(after["video_end"] - timing["video_end"]) <= 1 / self.MP4_VIDEO_TRACK_TIMESCALE
+                    and after["audio_end"] is not None
+                    and -0.001 <= after["audio_end"] - after["video_end"] <= 0.022):
+                raise RuntimeError("Не подтверждены все видеопакеты и границы дорожек")
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
+            self.diagnostic_log("segment_audio_copy_fallback", {
+                "source": source, "reason": str(exc),
+            }, level="WARN")
+            return None
+        self.diagnostic_log("segment_audio_tail_copied", {
+            "source": source, "output": output, "video_packets": before, "after": after,
+        })
+        return output
 
     def align_segment_audio_to_video(self, segment_path, output_path, timing=None):
         """Создаёт проверяемую копию сегмента с аудио точно по длине видео."""
@@ -1031,7 +1177,7 @@ class SegmentAudioMixin:
                 f"FFmpeg не выровнял звук сегмента {segment_path}. {(result.stderr or '').strip()}"
             )
 
-    def collect_audio_sources(self):
+    def collect_audio_sources(self, *, for_live_capture=False):
         """Возвращает выбранные источники звука.
 
         Формат: (source_kind, device_name, volume_percent).
@@ -1041,6 +1187,9 @@ class SegmentAudioMixin:
         - system_communication пишет устройство связи Windows для Telegram/звонков;
         - WASAPI loopback: <имя> пишет конкретный выход Windows.
         """
+        # The video FFmpeg must never open the live track devices a second time.
+        if not for_live_capture and getattr(self, "live_audio_tracks", None) is not None:
+            return []
         audio_sources = []
         mic = self.normalize_saved_audio_choice(self.mic_device_var.get(), "mic")
         system = self.normalize_saved_audio_choice(self.system_device_var.get(), "system")
@@ -1174,6 +1323,13 @@ class SegmentAudioMixin:
 
         return self.build_dshow_input_args(device_name, for_meter=for_meter)
 
+    @staticmethod
+    def _audio_source_filter(kind, volume):
+        layout = "mono,pan=stereo|c0=c0|c1=c0" if kind.startswith("mic") else "stereo"
+        return ("aresample=48000:async=1:first_pts=0,"
+                f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts={layout},"
+                f"volume={volume:.2f},alimiter=limit=0.95")
+
     def append_audio_inputs_and_filters(self, cmd, audio_sources, first_audio_input_index=1):
         # system_python_loopback пишется отдельным Python-потоком в WAV и
         # подмешивается после остановки сегмента. В FFmpeg-входы его не добавляем.
@@ -1192,23 +1348,7 @@ class SegmentAudioMixin:
                 volume = max(0, int(volume_percent)) / 100
                 label = f"a{offset + 1}"
 
-                if str(source_kind).startswith("mic"):
-                    # Фикс бага «микрофон только в одном наушнике».
-                    # Сначала приводим микрофон к mono, потом явно дублируем этот mono
-                    # в левый и правый канал. Так голос всегда будет по центру.
-                    filter_parts.append(
-                        f"[{index}:a]aresample=48000:async=1:first_pts=0,"
-                        f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=mono,"
-                        f"pan=stereo|c0=c0|c1=c0,"
-                        f"volume={volume:.2f},alimiter=limit=0.95[{label}]"
-                    )
-                else:
-                    # Системный звук не трогаем как mono: оставляем нормальное stereo.
-                    filter_parts.append(
-                        f"[{index}:a]aresample=48000:async=1:first_pts=0,"
-                        f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-                        f"volume={volume:.2f},alimiter=limit=0.95[{label}]"
-                    )
+                filter_parts.append(f"[{index}:a]{self._audio_source_filter(source_kind, volume)}[{label}]")
                 mixed_labels.append(f"[{label}]")
 
             if len(audio_sources) == 1:

@@ -14,6 +14,9 @@ class TimerStateMixin:
         else:
             self.rec_indicator_var.set("● Готово к записи")
 
+        if vars(self).get("_trial_session"):
+            self._sync_trial_timer(state)
+
     def update_timer(self):
         # До первого подтверждённого progress не подставляем wall clock:
         # при задержке запуска FFmpeg это приводило к скачку таймера назад.
@@ -29,7 +32,9 @@ class TimerStateMixin:
         hours = total // 3600
         minutes = (total % 3600) // 60
         secs = total % 60
-        self.timer_var.set(f"{hours:02d}:{minutes:02d}:{secs:02d}")
+        display = f"{hours:02d}:{minutes:02d}:{secs:02d}"
+        if self.timer_var.get() != display:
+            self.timer_var.set(display)
 
         if self.running:
             self.root.after(300, self.update_timer)

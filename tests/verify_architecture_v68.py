@@ -13,6 +13,14 @@ class Architecture(unittest.TestCase):
         n="screen_recorder/mixins/capture_commands.py"
         s=(ROOT/n).read_text(encoding="utf-8-sig").replace("setpts=RTCTIME-RTCSTART","setpts=N")
         self.assertTrue(any("Protected AST changed" in e for e in check(ROOT,{n:s})))
+    def test_negative_capture_stderr_change(self):
+        n="screen_recorder/mixins/recording_session.py"
+        s=(ROOT/n).read_text(encoding="utf-8-sig").replace("stderr=subprocess.PIPE", "stderr=None")
+        self.assertTrue(any("Protected AST changed" in e for e in check(ROOT,{n:s})))
+    def test_negative_segment_audio_launch(self):
+        n="screen_recorder/mixins/recording_session.py"
+        s=(ROOT/n).read_text(encoding="utf-8-sig").replace("self.start_segment_audio(segment_path)", "pass")
+        self.assertTrue(any("Protected AST changed" in e for e in check(ROOT,{n:s})))
     def test_negative_dxcam_switch(self):
         n="screen_recorder/shared.py"
         s=(ROOT/n).read_text(encoding="utf-8-sig").replace("DXCAM_CAPTURE_ENABLED = False","DXCAM_CAPTURE_ENABLED = True")

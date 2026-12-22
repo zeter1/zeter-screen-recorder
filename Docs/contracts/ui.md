@@ -1,5 +1,17 @@
 # Паспорт: интерфейс
 
+## Главное окно и панель записи
+
+[Панель управления](../../screen_recorder/components/dashboard.py) рисует схему по координатам дисплеев Windows. Клик по дисплею выбирает его. Стрелки переключают монитор, Enter открывает выбор. В режиме «Область» контур показывает выбранный прямоугольник. Второго захвата рабочего стола нет. Сводка внизу открывает профили и смену папки. При старте кнопки паузы и остановки занимают место кнопок запуска, а анимация уведомления прекращается.
+
+Шкалы LevelMeter читают уровни v106 и меняют только те деления, которые пересёк уровень. Скрытые шкалы пропускают отрисовку. Во время записи и на паузе доступны отдельные галочки микрофона и звука компьютера. Списки устройств заблокированы до остановки. Сбой привязан к дорожке. При восстановлении источника после паузы шкала снова показывает проценты, а итог сохраняет предупреждение о потере части звука.
+
+«Проба 5 с» сохраняется обычным способом в выбранную папку. После запуска [штатный таймер](../../screen_recorder/mixins/instant_buffer.py) отсчитывает около пяти активных секунд. [Переходы](../../screen_recorder/mixins/timer_state.py) приостанавливают отсчёт. Досрочный «Стоп» сохраняет короткую запись. Сохранённая настройка автоостановки не меняется. При отказе запуска сохранения сработавший таймер не перезапускается.
+
+Проверки включают [verify_dashboard_v107.py](../../tests/verify_dashboard_v107.py), [verify_live_audio_v106.py](../../tests/verify_live_audio_v106.py), verify_toolbar_tools.py и режим --gui-smoke. Ручная проверка нужна для реальных устройств, масштаба Windows и нескольких мониторов.
+
+## Владельцы интерфейса
+
 - [ui.py](../../screen_recorder/mixins/ui.py), [ui_settings.py](../../screen_recorder/mixins/ui_settings.py), [ui_recordings.py](../../screen_recorder/mixins/ui_recordings.py) — представления и callbacks GUI.
 - [about_page.py](../../screen_recorder/components/about_page.py) — карточка «О программе». Главное окно создаёт её при первом открытии. Версия берётся из суффикса `APP_BUILD`, а блоки контактов и соцсетей перестраиваются под ширину окна.
 - [capture_region_ui.py](../../screen_recorder/mixins/capture_region_ui.py) — выделение, режимы, toolbar, снимок; [region_geometry.py](../../screen_recorder/region_geometry.py) — чистая нормализация drag, включая обратное направление и отрицательные координаты.
@@ -117,3 +129,11 @@ The automatic restart worker preserves the primary close or duration-commit erro
 ## v103 - automatic restart result ownership and fallback
 
 Restart result belongs to a one-shot token capturing generation, recording session, result queue and GUI thread. Worker retains primary outcome and publishes token after bounded queue retries return; the queue is a hint, not independent authority. Specialized poll and common GUI pump claim the same token; retirement precedes timer cancellation and identity is rechecked afterward. Old generation/session/queue and non-GUI claims are rejected; true exit retires ownership. No worker Tk calls, protected media/start/close/commit unchanged. A functioning common GUI pump or explicit GUI-thread invocation is required when the specialized scheduler fails; native hangs and total loss of all GUI scheduling without a reachable invocation remain open. Physical devices NOT_VERIFIED.
+
+## v105 — ограничение перерисовки
+
+За один тик обновляется только последнее значение каждого аудиоиндикатора текущего поколения. Повторная установка неизменившегося времени и одинаковых подписей пропускается. Проверка диска описана в [настройках](settings.md), запуск и очистка — в [контракте записи](recording.md).
+
+## v106 — звук на плавающей панели и в главном окне
+
+Обе пары переключателей вызывают `toggle_main_audio`. Списки устройств заблокированы до конца записи. При переходах между состояниями обработчик отклоняет изменения. Главное окно и панель используют общие переменные уровня и выбора. Пауза сбрасывает индикацию и позволяет выбрать источники следующего отрезка. Изолированная GUI-проверка вызывает настоящие кнопки на обеих панелях с тестовыми источниками. См. [конвейер звука](../04_AUDIO_PIPELINE.md).

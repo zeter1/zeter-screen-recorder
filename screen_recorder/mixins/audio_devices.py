@@ -884,21 +884,35 @@ class AudioDevicesMixin:
             self.terminate_process_tree(process, timeout=0.8, name="audio_meter_ffmpeg_finally")
 
     def update_audio_levels_from_queue(self):
-        try:
-            while True:
+        # Один снимок очереди за тик. Производитель не может удерживать Tk
+        # внутри цикла, а устаревшие измерения не вызывают перерисовку.
+        latest = {}
+        for _ in range(self.meter_queue.qsize()):
+            try:
                 generation, source, level = self.meter_queue.get_nowait()
-                if generation != self.audio_meter_generation:
-                    continue
-                label = "—" if level is None else f"{int(level)}%"
-                level = 0 if level is None else level
-                if source == "mic":
-                    self.mic_level_var.set(level)
-                    self.mic_level_text.set(label)
-                elif source == "system":
-                    self.system_level_var.set(level)
-                    self.system_level_text.set(label)
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            if generation == self.audio_meter_generation and source in ("mic", "system"):
+                latest[source] = level
+        recording = getattr(self, "is_recording", False)
+        if recording:
+            # One current track per source. Never reopen devices or let the old
+            # preview generation overwrite a recording level, even when hidden.
+            tracks = getattr(self, "live_audio_tracks", None) or {}
+            paused = self.is_paused or self.is_pause_transitioning or self.is_finalizing
+            latest = {key: (tracks[key].level() if not paused and key in tracks else 0)
+                      for key in ("mic", "system")}
+        for source, level in latest.items():
+            value = 0 if level is None else level
+            label = "—" if level is None else f"{int(level)}%"
+            if recording and getattr(self, source + "_device_var").get() == NO_AUDIO:
+                label, value = "выкл.", 0
+            bar = getattr(self, source + "_level_var")
+            caption = getattr(self, source + "_level_text")
+            if bar.get() != value:
+                bar.set(value)
+            if caption.get() != label:
+                caption.set(label)
 
         if self.running:
             # Раз в тик сверяем индикаторы с тем, видно ли их: так они гаснут после

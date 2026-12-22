@@ -1,4 +1,4 @@
-name: Apply ZeTer Screen Recorder release
+name: Apply Screen Recorder Pro release
 
 on:
   push:
@@ -117,5 +117,5 @@ jobs:
             echo "Release bundle produced no repository changes."
             exit 0
           fi
-          git commit -m "release: update ZeTer Screen Recorder"
+          git commit -m "release: update Screen Recorder Pro"
           git push origin HEAD:main

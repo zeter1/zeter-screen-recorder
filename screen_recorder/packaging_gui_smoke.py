@@ -84,6 +84,8 @@ def run_packaging_gui_smoke(*, desktop=False) -> int:
         def toggle_pause(self): calls.append("pause")
         def take_screenshot(self): calls.append("screenshot")
         def show_annotation_overlay(self, *args, **kwargs): return None
+        def _open_live_track(self, spec):
+            raise AssertionError("A GUI smoke check cannot access an audio device")
 
     errors = []
     observed = {}
@@ -160,6 +162,45 @@ def run_packaging_gui_smoke(*, desktop=False) -> int:
         assert json.loads(s.SETTINGS_PATH.read_text(encoding="utf-8"))["problem_logs_retention_days"] == old
         settings_checks["invalid_draft_deferred_commit_and_disk"] = True
 
+    def exercise_audio_controls():
+        from .components.annotation_overlay import AnnotationOverlay
+        from .components.live_audio import LiveAudioTrack
+        panel = AnnotationOverlay(app, initialize=False)
+        try:
+            panel.create_toolbar()  # stays withdrawn, no bubble or hooks
+            app.is_recording = True
+            app.live_audio_tracks = {}
+            app.set_settings_window_enabled(False)
+            panel.update_record_controls()
+            for source in ("mic", "system"):
+                track = LiveAudioTrack(output / "unused.wav", source)
+                track.set_enabled(False)
+                app.live_audio_tracks[source] = track
+                device = getattr(app, source + "_device_var")
+                assert device.get() == s.NO_AUDIO
+                for combo in (panel.panel_audio_combos[source], app.main_audio_combos[source]):
+                    assert combo.instate(("disabled",))
+                switch = panel.panel_audio_switches[source]
+                assert not switch.instate(("disabled",))
+                assert not app.main_audio_switches[source].instate(("disabled",))
+                switch.invoke()
+                assert device.get() != s.NO_AUDIO and app.main_audio_toggles[source].get()
+                getattr(app, source + "_level_text").set("64%")
+                assert getattr(panel, source + "_meter_text").get() == "64%"
+                app.main_audio_switches[source].invoke()
+                assert not panel.panel_audio_toggles[source].get()
+                assert getattr(panel, source + "_meter_text").get() == "выкл."
+                assert device.get() == s.NO_AUDIO
+            app.is_finalizing = True
+            panel.update_record_controls()
+            assert panel.panel_audio_switches["mic"].instate(("disabled",))
+        finally:
+            app.live_audio_tracks = None
+            app.is_recording = app.is_finalizing = False
+            app.set_settings_window_enabled(True)
+            released = panel.destroy()
+            assert released
+
     def check_history():
         try:
             if app._recent_scan_busy:
@@ -177,6 +218,7 @@ def run_packaging_gui_smoke(*, desktop=False) -> int:
             observed["settings"] = True
             if not desktop:
                 exercise_settings()
+                exercise_audio_controls()
             app.show_recording_tab("setup")
             root.update_idletasks()
             assert app.main_content.winfo_ismapped()
@@ -342,6 +384,7 @@ def run_packaging_gui_smoke(*, desktop=False) -> int:
     if guard is not None:
         guard.release()
     report = {"build":s.APP_BUILD, "checks":observed, "settings_checks":settings_checks, "errors":errors,
+              "audio_controls_checked": not desktop and not errors and bool(observed.get("setup")),
               "owned_children_remaining":len(app.child_processes) if app else None,
               "scope":("Real Windows keyboard hook and tray registration/menu callback; synthetic key events; no device capture, no registry writes"
                        if desktop else "Real Tk tabs and history worker; global hooks, tray, device capture, autorun, migration and preflight disabled")}

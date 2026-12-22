@@ -650,8 +650,13 @@ def main() -> int:
     gdigrab_progress = ScreenRecorderProWin11.classify_recording_video_progress_health(
         "gdigrab", 100.0, 0.0, 10.0, 1
     )
-    if gdigrab_progress.get("status") != "not_applicable":
-        print("ERROR: ddagrab-only watchdog affected another backend:", gdigrab_progress)
+    if gdigrab_progress.get("status") != "frame_stalled":
+        print("ERROR: gdigrab stall went unnoticed:", gdigrab_progress)
+        return 1
+    if ScreenRecorderProWin11.classify_recording_video_progress_health(
+        "dxcam", 100.0, 0.0, 10.0, 1
+    ).get("status") != "not_applicable":
+        print("ERROR: FFmpeg watchdog affected dxcam")
         return 1
     if ScreenRecorderProWin11.classify_ffmpeg_capture_stderr(
         "AcquireNextFrame failed: 887a0026",
@@ -705,6 +710,7 @@ def main() -> int:
     stderr_app = object.__new__(ScreenRecorderProWin11)
     stderr_app.recording_session_id = "verify-session"
     stderr_app.segment_index = 2
+    stderr_app.recording_process_generation = 4
     stderr_app.recording_capture_signal_queue = queue.Queue(maxsize=4)
     stderr_app.recording_stderr_threads = []
     stderr_app.log_message = lambda _message: None
@@ -746,6 +752,9 @@ def main() -> int:
             4242,
         ):
             print("ERROR: stderr reader queued a stale or incomplete signal:", queued_signal)
+            return 1
+        if "AcquireNextFrame failed" not in stderr_app.current_ffmpeg_stderr_tail:
+            print("ERROR: stderr tail from this generation is unavailable.")
             return 1
         if stderr_log.read_bytes() != raw_stderr:
             print("ERROR: stderr reader did not preserve the complete FFmpeg log.")

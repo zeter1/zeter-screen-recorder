@@ -226,3 +226,5 @@ def on_motion(event, state: SelectorState, annotation_enabled, hit_toolbar, refr
     if hover_size != state["hover_size"]:
         state["hover_size"] = hover_size
         refresh_size_palette(hover_size)
+
+

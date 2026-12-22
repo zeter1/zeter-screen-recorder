@@ -11,7 +11,8 @@
 | Recording | is_recording, не is_paused и не переход | recording_session.py, recording_control.py |
 | Pause transition | is_pause_transitioning; закрытие сегмента в worker | recording_control.py |
 | Paused | is_recording и is_paused; нет активного сегмента | recording_control.py |
-| Resume | Новый сегмент; проверять флаг перехода и ошибку старта | recording_control.py, recording_session.py |
+| Resume | Флаг перехода удерживается до ответа потока запуска | recording_control.py, recording_session.py |
+| Запуск сегмента | GUI готовит команду и получает результат через _segment_launch. Поток запуска создаёт FFmpeg и проверяет его готовность | recording_session.py, screenshots_hotkeys.py |
 | Finalizing | is_finalizing; worker сохранения; UI опрашивает результат | recording_control.py, finalize.py |
 | Recovery | Watchdog ожидает/восстанавливает capture, только в рамках текущей сессии | processes.py, recording_control.py |
 | Exit pending | _exit_after_finalize; отмена старта или сохранение до выхода | lifecycle.py, recording_control.py |
@@ -125,3 +126,7 @@ v101: recurring restart polling only consumes current session queue; stale callb
 v102: restart worker uses existing result queue and generation/session payload; transient failures retried, permanent rejection remains open.
 
 v103: restart delivery ownership binds generation, session, queue and GUI thread; one-shot claim and retirement before cancellation. Protected recording_session unchanged.
+
+## v106 — состояние звука в сегменте
+
+`live_audio_tracks` содержит только открытые источники текущего сегмента. Tk выбирает источник и громкость, обработчик захвата получает обычные значения. Блокировка источника защищает переключение, отсечение старых отсчётов и пик уровня. Потоки не пишут в Tk. При паузе или остановке обработчик завершения отсоединяет карту, дожидается потоков и регистрирует каждый WAV с его привязкой к видео. Сведения о втором источнике остаются вместе с основной записью при восстановлении видеосегмента. Подробности в [паспорте звука](contracts/audio.md).

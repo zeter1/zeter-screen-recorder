@@ -88,7 +88,7 @@ if DXCAM_CAPTURE_ENABLED:
 APP_TITLE = "ZeTer Screen Recorder"
 # Стабильный идентификатор настроек, автозапуска и блокировки второй копии.
 APP_NAME = "ScreenRecorderProWin11"
-APP_BUILD = "2026-12-09-ci-coverage-v105"
+APP_BUILD = "2026-12-22-recorder-ui-v107"
 DIAGNOSTIC_SCHEMA = "screen_recorder_diagnostics_v22"
 PROBLEM_LOGS_FOLDER_NAME = "Логи проблем"
 NO_AUDIO = "Не записывать"
@@ -181,7 +181,7 @@ PAUSE_HOTKEY_CHOICES = ["ctrl+alt+p", "f6", "f7", "ctrl+shift+p", "ctrl+alt+spac
 # частота может измениться при старте. В файл сохраняются значения полей.
 QUALITY_PRESETS = {
     "economy": {
-        "title": "Экономный",
+        "title": "Презентации",
         "fps": "30",
         "bitrate": "8",
         "encoder": ENCODER_METHODS[2],
@@ -190,12 +190,12 @@ QUALITY_PRESETS = {
         "hint": "Небольшие ролики для отправки.",
     },
     "text": {
-        "title": "Текст и уроки",
+        "title": "Уроки",
         "fps": "30",
         "bitrate": "12",
         "encoder": ENCODER_METHODS[0],
         "summary": "30 FPS · 12 Мбит/с · NVENC",
-        "use_when": "Текст и презентации",
+        "use_when": "Текст и обучение",
         "hint": "Для мелкого текста, уроков и небольшого движения на экране.",
     },
     "standard": {
@@ -208,7 +208,7 @@ QUALITY_PRESETS = {
         "hint": "Обычная запись с балансом качества и размера.",
     },
     "motion": {
-        "title": "Плавный",
+        "title": "Игры",
         "fps": "90",
         "bitrate": "24",
         "encoder": ENCODER_METHODS[0],
@@ -245,14 +245,18 @@ def format_free_disk_summary(folder):
         usage = shutil.disk_usage(str(folder or ""))
     except Exception:
         return None
-    gib = usage.free / (1024 ** 3)
+    return format_free_disk_bytes(usage.free)
+
+
+def format_free_disk_bytes(free_bytes):
+    gib = free_bytes / (1024 ** 3)
     if gib >= 1024:
         return f"свободно {gib / 1024:.1f} ТБ"
     if gib >= 100:
         return f"свободно {gib:.0f} ГБ"
     if gib >= 1:
         return f"свободно {gib:.1f} ГБ"
-    return f"свободно {usage.free / (1024 ** 2):.0f} МБ"
+    return f"свободно {free_bytes / (1024 ** 2):.0f} МБ"
 
 def get_app_folder():
     """Корневая папка модульного проекта или папка собранного EXE."""
