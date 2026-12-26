@@ -19,7 +19,6 @@ class RestartLaunch(unittest.TestCase):
         a.append_problem_error=Mock()
         a.start_new_segment=Mock(side_effect=self.start)
         a.segment_index=1
-        a.capture_recovery_segments={a.segments[0]:{}}
         self.details={"trigger":"synthetic"}
         self.stop_states=[]
         a.stop_recording.side_effect=lambda:self.stop_states.append(
@@ -62,7 +61,7 @@ class RestartLaunch(unittest.TestCase):
         self.assertFalse(a.is_pause_transitioning)
         self.assertIsNone(a.automatic_segment_restart_thread)
         self.assertIsNone(a.automatic_segment_restart_poll_job)
-        self.assertEqual(a.capture_recovery_segments[self.segments[0]]["resume_segment_path"],a.segments[-1])
+        self.assertEqual(a.segments, self.segments + ["new-segment.mkv"])
         a.schedule_recording_watchdog.assert_called_once()
         a.stop_recording.assert_not_called()
 

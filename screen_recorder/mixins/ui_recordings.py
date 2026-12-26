@@ -3,7 +3,7 @@ from textwrap import fill
 from ..shared import *
 from .. import background_jobs
 from ..components.thumbnails import VisiblePosters
-from ..history_scan import scan_history
+from ..history_scan import HistoryScan, scan_history
 from ..recording_files import recording_identity, recycle_recording
 from ..history_repository import RecordingHistory, RecordingHistoryRepository, history_key
 from .settings import parse_setting_number
@@ -103,8 +103,15 @@ class RecordingsUiMixin:
         self.create_recording_result_card(self.recordings_tab)
         self.result_panel.pack(fill="x", pady=(0, 10))
 
-        self.recent_hint = ttk.Label(self.recordings_tab, style="ScreenMuted.TLabel", width=1)
-        self.recent_hint.pack(side="bottom", fill="x", pady=(5, 0))
+        footer = ttk.Frame(self.recordings_tab, style="Screen.TFrame")
+        footer.pack(side="bottom", fill="x", pady=(8, 0))
+        self.clear_history_button = ttk.Button(
+            footer, text="Очистить все записи", command=self.clear_recent_history,
+            style="ScreenCanvasButton.TButton", state="disabled", cursor="hand2",
+        )
+        self.clear_history_button.pack(side="right", padx=(8, 0))
+        self.recent_hint = ttk.Label(footer, style="ScreenMuted.TLabel", width=1)
+        self.recent_hint.pack(side="left", fill="x", expand=True)
         list_holder = ttk.Frame(self.recordings_tab, style="ScreenCard.TFrame", padding=(8, 6))
         list_holder.pack(fill="both", expand=True)
         self.recent_recordings = ttk.Treeview(
@@ -241,6 +248,9 @@ class RecordingsUiMixin:
             self._apply_recent_scan(result)
             return
         self._invalidate_recent_scan()
+        if "clear_history_button" in vars(self):
+            self._recent_clear_folder = None
+            self.clear_history_button.configure(state="disabled")
         if not background_jobs.busy(self, "_recent_scan_job", "_recent_scan_busy"):
             self._start_recent_scan()
 
@@ -330,11 +340,15 @@ class RecordingsUiMixin:
             suffix = f"  ·  недоступно {missing}" if missing else ""
             self.recent_hint.configure(text=f"Записей {shown}{suffix}  ·  {folder}")
         else:
-            self.recent_hint.configure(text=f"В этой папке пока нет готовых записей: {folder}")
+            self.recent_hint.configure(text=f"История пуста  ·  {folder}")
         if result.error:
             self.recent_hint.configure(text=f"Папка: {folder} · список может быть неполным")
         if save_failed:
             self.recent_hint.configure(text="Не удалось сохранить историю. Исходный файл не перезаписан.")
+        if "clear_history_button" in vars(self):
+            complete = not result.error and not getattr(self, "_recent_history_load_failed", False)
+            self._recent_clear_folder = folder if complete and shown else None
+            self.clear_history_button.configure(state="normal" if self._recent_clear_folder else "disabled")
         if "posters" in vars(self):
             self.select_history_row(previous)
             self.posters.request()
@@ -459,6 +473,39 @@ class RecordingsUiMixin:
             messagebox.showinfo("Файл удалён", f"Этого файла больше нет на диске:\n{path}", parent=self.root)
             return
         self.reveal_in_file_manager(path)
+
+    def clear_recent_history(self):
+        """Hide this complete scan, including files beyond the visible row limit."""
+        folder = getattr(self, "_recent_clear_folder", None)
+        generation = getattr(self, "_recent_scan_generation", None)
+        if not folder or getattr(self, "_recent_scan_busy", False):
+            return
+        if not messagebox.askyesno(
+            "Очистить историю записей",
+            "Убрать все записи из истории?\n\nВидеофайлы останутся на диске.",
+            parent=self.root, default="no",
+        ):
+            return
+        # The modal dialog runs a nested Tk loop. Never clear a newer selection.
+        if (getattr(self, "_exiting", False) or generation != getattr(self, "_recent_scan_generation", None)
+                or folder != resolve_recording_output_folder(self.output_folder.get())):
+            return
+        old_entries = self.recent_history
+        old_hidden = self._recent_hidden_paths
+        self.recent_history = []
+        self._recent_hidden_paths = old_hidden.union(
+            self._recent_present_keys, (history_key(row["path"]) for row in old_entries),
+            (history_key(path) for path in self._recent_recording_paths.values()),
+        )
+        if not self.save_recent_history():
+            self.recent_history = old_entries
+            self._recent_hidden_paths = old_hidden
+            messagebox.showerror("История записей", "Не удалось очистить историю. Список сохранён.", parent=self.root)
+            return
+        self._invalidate_recent_scan()
+        self._last_result_card = None
+        self._focus_result = False
+        self._apply_recent_scan(HistoryScan(folder, (), frozenset(), False))
 
     def _forget_recent_path(self, path, *, hide=False):
         self._invalidate_recent_scan()

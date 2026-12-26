@@ -132,42 +132,6 @@ class StartupFilesystem(unittest.TestCase):
         dialog.assert_not_called()
         app.update_problem_logs_status_text.assert_not_called()
 
-    def test_slow_orphan_scan_returns_and_result_after_close_is_ignored(self):
-        app = make_app()
-        release = threading.Event()
-        workers = []
-        def select(folder):
-            workers.append(threading.get_ident())
-            release.wait(.4)
-            return (folder / 'segment_0001.mkv',)
-        app.select_recovery_segments = Mock(side_effect=select)
-        app.start_orphan_recovery = Mock()
-        with tempfile.TemporaryDirectory() as temp:
-            base = Path(temp)
-            sessions = base / 'recording_temp'
-            (sessions / 'old_session').mkdir(parents=True)
-            app.output_folder = Mock()
-            app.output_folder.get.return_value = str(base / 'output')
-            with patch('screen_recorder.mixins.finalize.TEMP_RECORDINGS_DIR', sessions), \
-                 patch('screen_recorder.mixins.finalize.DATA_DIR', base), \
-                 patch('screen_recorder.mixins.finalize.messagebox.askyesno', return_value=False):
-                started = time.perf_counter()
-                try:
-                    app.recover_orphan_segments()
-                    self.assertLess(time.perf_counter() - started, .15, 'orphan scan blocks caller')
-                    app.recover_orphan_segments()
-                finally:
-                    release.set()
-                action, *args = app.hotkey_action_queue.get(timeout=2)
-                self.assertEqual(action, 'orphan_scan_finished')
-                self.assertNotEqual(workers, [threading.get_ident()])
-                app.select_recovery_segments.assert_called_once()
-                app._exiting = True
-                with patch('screen_recorder.mixins.finalize.messagebox.askyesno') as dialog:
-                    app.finish_orphan_scan(*args)
-                dialog.assert_not_called()
-                app.start_orphan_recovery.assert_not_called()
-
     def test_cleanup_keeps_active_and_foreign_files(self):
         app = make_app()
         with tempfile.TemporaryDirectory() as temp:

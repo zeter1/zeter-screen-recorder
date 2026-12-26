@@ -74,7 +74,6 @@ def run_packaging_gui_smoke(*, desktop=False) -> int:
         def _remove_registered_hotkeys(self, *args, **kwargs):
             return super()._remove_registered_hotkeys(*args, **kwargs) if desktop else None
         def start_minimal_panel_mode(self, *args, **kwargs): return None
-        def recover_orphan_segments(self, *args, **kwargs): return None
         def cleanup_problem_logs_on_start(self, *args, **kwargs): return None
         def ensure_tray_icon(self, *args, **kwargs):
             return super().ensure_tray_icon(*args, **kwargs) if desktop else False

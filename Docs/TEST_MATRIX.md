@@ -7,7 +7,8 @@
 |---|---|
 | Базовые инварианты захвата, импорт, архитектура | verify_project.py |
 | Настройки / область / A/V anchor | verify_audit_regressions.py, verify_settings_recovery.py |
-| Восстановление сегмента, искусственный FFmpeg | verify_capture_recovery.py |
+| Точный порядок кадров и звук после смены сегмента | verify_capture_recovery.py |
+| Очистка истории и сохранение текущего сеанса | verify_direct_save_v109.py, verify_recovery_v108.py |
 | Безопасная финализация | verify_save_safety.py, verify_start_save_failures.py, verify_recording_boundaries.py |
 | Переходы, публикация, watchdog | verify_recording_publication.py |
 | Audio PCM/loopback conversion | verify_loopback_conversion.py |

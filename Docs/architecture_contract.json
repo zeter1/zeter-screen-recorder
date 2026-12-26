@@ -3,8 +3,8 @@
   "baseline": "2026-12-01-fault-paths-v67",
   "protected_ast_sha256": {
     "screen_recorder/mixins/capture_commands.py": "5a0e72c0184db7e829e07904e317aaf47d0d0da7b78126049dc89ea331df7bac",
-    "screen_recorder/mixins/recording_session.py": "d0bf053a09755e99a2264dc11c828c6663635c4fe289548665ce7996239d65c7",
-    "screen_recorder/mixins/timing.py": "360eed05047a16dd8f2b668c00d4929718b1f82602e3764537df1f81d539c116",
+    "screen_recorder/mixins/recording_session.py": "a5385ea517fea2283556d7cf6cee6ca960f1a3e8869e32fd7cda349270d4ce1d",
+    "screen_recorder/mixins/timing.py": "3fd67aee56074ddfd3da476920f2691bed12af78bbec11b8e326d637f523050d",
     "screen_recorder/components/audio_loopback.py": "e535608325cf1eaadecb3b2d77da4df75dcd5a7d222161b94596e132ab67a6dc"
   },
   "app_direct_mixin_order": [
@@ -65,6 +65,6 @@
   "dispatch_module": "screen_recorder/gui_dispatch.py",
   "dispatch_tables": {
     "ACTION_METHODS": 10,
-    "RESULT_METHODS": 8
+    "RESULT_METHODS": 7
   }
 }

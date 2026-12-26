@@ -143,7 +143,7 @@ class ScreenRecorderProWin11(
         # FFmpeg/DXcam ещё готовятся.
         self.is_starting = False
         self._stop_after_start_requested = False
-        # Стоп, нажатый во время перехода паузы/продолжения/восстановления,
+        # Стоп, нажатый во время перехода паузы/продолжения/перезапуска,
         # выполняется сразу после завершения перехода без второго клика.
         self._stop_after_transition_requested = False
         self.running = True
@@ -190,8 +190,6 @@ class ScreenRecorderProWin11(
         self.recording_process_generation = 0
         self.current_capture_access_lost = None
         self.current_capture_access_lost_wait_logged = False
-        self.capture_recovery_segments = {}
-        self.recording_segment_start_perfs = {}
         self.recording_ffmpeg_args = []
         self.automatic_segment_restart_thread = None
         self.automatic_segment_restart_generation = 0
@@ -563,10 +561,6 @@ class ScreenRecorderProWin11(
             # Windows сначала рисует фон окна, затем размещает дочерние элементы.
             self.root.attributes("-alpha", 0.0)
             self.root.deiconify()
-
-        # Восстановление после сбоя: если прошлый сеанс упал, в .recording_temp
-        # остались сегменты — предложим собрать их в готовое видео.
-        self.root.after(1500, self.recover_orphan_segments)
 
         ffmpeg_file = Path(str(self.ffmpeg_path))
         if not ffmpeg_file.is_file() and shutil.which(str(self.ffmpeg_path)) is None:

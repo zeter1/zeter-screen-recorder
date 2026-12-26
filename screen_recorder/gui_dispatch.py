@@ -38,7 +38,6 @@ RESULT_METHODS = {
     "device_probe_finished": "finish_device_refresh",
     "problem_log_size": "apply_problem_log_size",
     "problem_log_cleanup_finished": "finish_problem_log_cleanup",
-    "orphan_scan_finished": "finish_orphan_scan",
     "screenshot_finished": "_finish_screenshot_capture",
     "screenshot_snapshot_ready": "_handle_screenshot_snapshot_ready",
     "screenshot_hotkey_captured": "_finish_screenshot_hotkey_capture",

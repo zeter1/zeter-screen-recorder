@@ -2,7 +2,6 @@ import math
 import stat
 
 from ..shared import *
-from ..components.recording_files import source_stamp
 from ..recording_state import RecordingState
 from .recording_session import _segment_transition
 from ..gui_dispatch import PauseResultEvent, RecordingStopEvent, report_error
@@ -266,19 +265,16 @@ class RecordingControlMixin:
             self._deliver_recording_stop_event(event)
 
 
-    def remember_capture_recovery_segment(self, signal):
-        """Отмечает только подтверждённый DXGI-сбой, не обещая готовый stop-frame."""
-        segment_key = str(signal["segment_path"])
-        self.capture_recovery_segments.setdefault(segment_key, {
-            "status": "pending_segment_close",
-            "signal": dict(signal),
-            "ffmpeg_args": list(getattr(self, "recording_ffmpeg_args", []) or []),
-            "fps": getattr(self, "recording_effective_fps", None),
-        })
+    def note_capture_gap(self):
+        # Only called for a matching DXGI access-loss signal. The audio clock
+        # can continue until Windows returns to the ordinary desktop.
+        if self.segments:
+            metadata = getattr(self, "python_loopback_sync_metadata", {}).get(str(self.segments[-1]))
+            if metadata is not None:
+                metadata["capture_access_lost"] = True
         if not getattr(self, "recording_failure_reason", None):
             self.recording_failure_reason = (
-                "Windows прервал захват рабочего стола (в том числе при открытии "
-                "защищённого экрана). Недоступный интервал отмечен для восстановления."
+                "Windows прервала захват экрана. В видео попали только доступные кадры."
             )
 
     def get_current_segment_duration_counters(self, segment_perf_end=None):
@@ -356,13 +352,6 @@ class RecordingControlMixin:
         media_seconds, wall_seconds, source = self.get_current_segment_duration_counters(segment_perf_end)
         with self.recording_progress_lock:
             self._active_ffmpeg_progress_token = None
-        segment_key = str(self.segments[-1]) if self.segments else None
-        if segment_key and getattr(self, "segment_capture_started_perf", None) is not None:
-            self.recording_segment_start_perfs[segment_key] = float(self.segment_capture_started_perf)
-        recovery = (getattr(self, "capture_recovery_segments", {}) or {}).get(segment_key)
-        if recovery is not None:
-            recovery["committed_media_seconds"] = media_seconds
-            recovery["committed_wall_seconds"] = wall_seconds
         self.recorded_seconds += max(0.0, media_seconds)
         self.recorded_wall_seconds += max(0.0, wall_seconds)
         payload = {
@@ -742,11 +731,11 @@ class RecordingControlMixin:
             for context, callback in (
                 ("started_log", lambda: self.diagnostic_log(
                     "automatic_segment_restart_started", payload, level="WARN")),
-                ("pause_button", lambda: self.set_pause_button("disabled", "⏳ Восстанавливаю...")),
+                ("pause_button", lambda: self.set_pause_button("disabled", "⏳ Переключение...")),
                 ("stop_button", lambda: self.stop_button.configure(state="disabled")),
                 ("overlay", lambda: self.annotation_overlay.update_record_controls() if self.annotation_overlay else None),
                 ("state", lambda: self.set_rec_state("saving")),
-                ("status", lambda: self.status_var.set("Восстанавливаю захват: закрываю текущий сегмент и запускаю новый...")),
+                ("status", lambda: self.status_var.set("Переключаю запись на следующий фрагмент…")),
             ):
                 if not current():
                     return False
@@ -991,7 +980,6 @@ class RecordingControlMixin:
                 return same_session() and not self.is_pause_transitioning
 
             restart_ok = False
-            previous_segment = str(self.segments[-1]) if self.segments else None
             if stop_ok:
                 try:
                     yield from (self.start_new_segment() or ())
@@ -999,21 +987,12 @@ class RecordingControlMixin:
                 except Exception as exc:
                     error_text = str(exc)
                     report_error(self, "automatic_segment_restart.start_new_segment", exc)
-                if not transitioning():
-                    return
-                if restart_ok:
-                    # Recovery bookkeeping is diagnostic, not media startup.
-                    def link_recovery():
-                        recovery = (getattr(self, "capture_recovery_segments", {}) or {}).get(previous_segment)
-                        if recovery is not None:
-                            recovery["resume_segment_path"] = str(self.segments[-1])
-                    best_effort("link_recovery", link_recovery)
             if not transitioning():
                 return
 
             if not restart_ok:
                 reason = (
-                    "Не удалось автоматически восстановить запись после сбоя сегмента"
+                    "Не удалось продолжить захват после сбоя"
                     + (f": {error_text}" if error_text else ".")
                 )
                 self.recording_failure_reason = reason
@@ -1070,7 +1049,7 @@ class RecordingControlMixin:
                 ("stop_button", lambda: self.stop_button.configure(state="normal")),
                 ("overlay", lambda: self.annotation_overlay.update_record_controls() if self.annotation_overlay else None),
                 ("state", lambda: self.set_rec_state("recording")),
-                ("status", lambda: self.status_var.set("Запись продолжается в новом сегменте: длинный WAV безопасно закрыт." if reason_kind == "coreaudio_wav_size_guard" else "Захват восстановлен. Запись продолжается в новом сегменте.")),
+                ("status", lambda: self.status_var.set("Запись продолжается в новом сегменте: длинный WAV безопасно закрыт." if reason_kind == "coreaudio_wav_size_guard" else "Запись продолжается.")),
             ):
                 if not completed():
                     return
@@ -1099,7 +1078,7 @@ class RecordingControlMixin:
             }, level="WARN")
             return
         if getattr(self, "is_pause_transitioning", False):
-            # Стоп во время паузы/продолжения/восстановления больше не теряется:
+            # Стоп во время паузы/продолжения/перезапуска больше не теряется:
             # выполним его сразу после завершения перехода, без второго клика.
             self._stop_after_transition_requested = True
             self.diagnostic_log("stop_recording_deferred_until_transition_end", {
@@ -1307,18 +1286,22 @@ class RecordingControlMixin:
 
             writer = vars(self).get("_failed_start_process")
             if writer is not None and writer.poll() is None:
-                raise RuntimeError("FFmpeg не завершён. Исходные сегменты оставлены для восстановления.")
+                raise RuntimeError("FFmpeg не завершён. Исходные сегменты сохранены.")
             delivery.publish(self, "overlay", ())
 
-            stamp = None
-            if vars(self).get("_temp_identity"):
-                try:
-                    stamp = source_stamp(self.temp_dir)
-                except (OSError, ValueError) as exc:
-                    report_error(self, "recording.source_stamp", exc)
             candidate = self.prepare_recording_output()
             self.merge_segments()
+            expected = vars(self).get("_expected_video_packets")
+            if expected is not None:
+                self._validated_video_packets.pop(candidate, None)
             self.validate_media_file(candidate, label="итоговый файл")
+            if expected is not None:
+                actual = self._validated_video_packets.get(candidate)
+                if actual != expected:
+                    raise RuntimeError(
+                        f"Число видеопакетов не совпало. Ожидалось {expected}, получено {actual}. "
+                        "Исходные сегменты сохранены."
+                    )
             request_to_stop_seconds = None
             try:
                 if self.recording_start_requested_perf is not None and self.recording_stop_requested_perf is not None:
@@ -1373,8 +1356,6 @@ class RecordingControlMixin:
                 self.validate_final_timing_summary(timing_summary)
             self.publish_recording_output()
             save_success = True
-            if stamp and self.recording_failure_reason and not vars(self).get("_unreadable_fragment"):
-                self._mark_saved_session(self.temp_dir, self.output_path, stamp)
             if vars(self).get("_temp_identity") and not self.recording_failure_reason:
                 try:
                     path = Path(self.output_path)
@@ -1769,9 +1750,8 @@ class RecordingControlMixin:
             try:
                 # Длинная запись на медленном диске или занятом антивирусом
                 # может писать trailer дольше нескольких секунд. Убивать FFmpeg
-                # в этот момент — значит терять уже записанные данные. Даём
-                # 30 секунд; если процесс всё же не успеет, повреждённый сегмент
-                # попробует спасти try_repair_invalid_segment на финализации.
+                # в этот момент — значит терять уже записанные данные.
+                # Даём процессу до 30 секунд на закрытие файла.
                 return_code = process.wait(timeout=max(0.0, deadline - time.monotonic()))
                 self.unregister_child_process(process)
                 if return_code not in (0, None):
@@ -1788,7 +1768,8 @@ class RecordingControlMixin:
         # Если terminate исчерпал лимит ожидания, файл всё ещё может меняться.
         # Сохраняем владельца для повторного Stop/выхода и запрещаем сборку.
         try:
-            stopped = process.poll() is not None
+            exit_code = process.poll()
+            stopped = exit_code is not None
         except Exception as exc:
             stopped = False
             report_error(self, "stop_current_segment.poll", exc)
@@ -1806,6 +1787,10 @@ class RecordingControlMixin:
                 "FFmpeg ещё пишет сегмент. Сборка остановлена, исходники сохранены. "
                 "До завершения процесса новая запись недоступна."
             )
+        if exit_code != 0 and not getattr(self, "recording_failure_reason", None):
+            self.recording_failure_reason = (
+                f"FFmpeg завершил захват с кодом {exit_code}. Последние кадры могут отсутствовать."
+            )
         with self.process_lock:
             if self.process is process:
                 self.process = None
@@ -1821,15 +1806,7 @@ class RecordingControlMixin:
         # пометить этот же сегмент; чужой session/generation/PID не принимается.
         capture_signal = self._consume_current_capture_signal(process)
         if capture_signal and capture_signal.get("kind") == "dxgi_access_lost":
-            self.remember_capture_recovery_segment(capture_signal)
-        segment_key = str(self.segments[-1]) if self.segments else None
-        recovery = (getattr(self, "capture_recovery_segments", {}) or {}).get(segment_key)
-        if recovery is not None:
-            recovery.update({
-                "status": "pending_finite_padding",
-                "capture_start_perf": self.segment_capture_started_perf,
-                "stop_requested_perf": segment_stop_started,
-            })
+            self.note_capture_gap()
 
         try:
             self.stop_python_loopback_for_current_segment()

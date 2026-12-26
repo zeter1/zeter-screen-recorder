@@ -375,8 +375,6 @@ class RecordingSessionMixin:
             self.recording_process_generation = 0
             self.current_capture_access_lost = None
             self.current_capture_access_lost_wait_logged = False
-            self.capture_recovery_segments = {}
-            self.recording_segment_start_perfs = {}
             self.recording_ffmpeg_args = []
             self.automatic_segment_restart_thread = None
             self.automatic_segment_restart_generation += 1
@@ -675,7 +673,7 @@ class RecordingSessionMixin:
                     # Do not let fallback overwrite a possibly readable first fragment.
                     raise RuntimeError(
                         "Windows прервала захват экрана. Переключите приложение в оконный режим "
-                        "без рамки и повторите запись. Начатый фрагмент оставлен для восстановления."
+                        "без рамки и повторите запись. Начатый фрагмент сохранён отдельно."
                     ) from exc
                 if (
                     capture_backend == "ddagrab"

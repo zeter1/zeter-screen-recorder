@@ -168,7 +168,7 @@ rg "self\.имя_поля" screen_recorder
 | `recording_control.py` | Пауза, resume, stop, validation, cleanup. |
 | `timing.py` | Анализ PTS/DTS, packet cadence, FPS и drift. |
 | `smoothness_diagnostics.py` | FFmpeg progress, нагрузка, GPU, визуальный cadence, AI report. |
-| `finalize.py` | Восстановление orphan-сегментов, concat и финализация. |
+| `finalize.py` | Проверка сегментов текущей записи, склейка и подготовка итогового файла. |
 | `overlay_controls.py` | Плавающая панель, область, webcam overlay, key overlay. |
 | `timer_state.py` | Таймер записи и GUI-состояния. |
 | `screenshots_hotkeys.py` | Замороженный кадр, карандаш/стрелки, обрезка, clipboard и горячие клавиши. |

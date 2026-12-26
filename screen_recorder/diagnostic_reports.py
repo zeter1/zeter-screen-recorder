@@ -232,7 +232,7 @@ def write_ai_smoothness_report(
             "video_timing_strategy": {
                 "ddagrab": (
                     "poll at up to 2x output FPS + arrival-wallclock setpts + "
-                    "single fps filter + finite offline stop-frame on proven access loss + "
+                    "single fps filter + no offline frame padding + "
                     "fps_mode=passthrough"
                 ),
                 "gdigrab": "single fps filter using source PTS + settb + setpts=PTS-STARTPTS + fps_mode=passthrough",

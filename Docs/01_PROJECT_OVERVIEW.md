@@ -35,7 +35,7 @@ NVIDIA GTX 1660 SUPER / NVENC
 В `screen_recorder/shared.py`:
 
 ```python
-APP_BUILD = "2026-12-22-live-audio-v106"
+APP_BUILD = "2026-12-26-direct-save-v109"
 DIAGNOSTIC_SCHEMA = "screen_recorder_diagnostics_v22"
 DXCAM_CAPTURE_ENABLED = False
 ```

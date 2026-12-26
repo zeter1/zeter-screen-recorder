@@ -100,8 +100,8 @@ class StartSaveFailures(unittest.TestCase):
                             raise RuntimeError('Tk accessed outside main thread')
                         return 'CPU x265 (HEVC)' if hevc else 'CPU x264'
                     app.encoder_var = SimpleNamespace(get=tk_read)
-                    app.validate_media_file = lambda *a, **k: None
-                    app.prepare_segments_with_capture_recovery = lambda paths: paths
+                    app.get_ffprobe_path = lambda: "mock-ffprobe"
+                    app.validate_media_file = lambda path, **k: app._validated_video_packets.update({path: 30})
                     app.prepare_segments_with_python_loopback_audio = lambda paths: paths
                     app.prepare_segments_with_aligned_audio = lambda paths: paths
                     app.probe_av_stream_timing = lambda path: {'audio_stream_index': None}

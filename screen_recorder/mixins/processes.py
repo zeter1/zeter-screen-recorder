@@ -395,7 +395,7 @@ class ProcessMixin:
         details.update(dict(extra_details or {}))
         if attempts >= self.MAX_CAPTURE_RECOVERY_ATTEMPTS:
             exhausted_reason = (
-                f"{self.recording_capture_backend} не удалось восстановить после нескольких последовательных "
+                f"{self.recording_capture_backend} не удалось перезапустить после нескольких последовательных "
                 "попыток. Сохраняю доступные сегменты."
             )
             self.recording_failure_reason = exhausted_reason
@@ -507,7 +507,7 @@ class ProcessMixin:
         if process is not None:
             capture_signal = self._consume_current_capture_signal(process)
         if capture_signal and capture_signal.get("kind") == "dxgi_access_lost":
-            self.remember_capture_recovery_segment(capture_signal)
+            self.note_capture_gap()
             self.current_capture_access_lost = dict(capture_signal)
             self.current_capture_access_lost_wait_logged = False
             self.current_segment_video_stall_detected = True
@@ -515,7 +515,7 @@ class ProcessMixin:
                 "ddagrab_access_lost_detected",
                 {
                     **dict(capture_signal),
-                    "stop_frame_padding": "finite_padding_pending_after_segment_close",
+                    "stop_frame_padding": False,
                     "worker_touched_tkinter": False,
                 },
                 level="WARN",
@@ -523,7 +523,7 @@ class ProcessMixin:
             self.append_problem_error(
                 "ddagrab_access_lost_detected",
                 "Windows временно сделал Desktop Duplication недоступным. "
-                "При сохранении недоступный интервал будет дополнен последним кадром.",
+                "В видео попадут только доступные кадры.",
             )
 
         pending_access_lost = getattr(self, "current_capture_access_lost", None)
@@ -549,14 +549,14 @@ class ProcessMixin:
                             "pid": getattr(process, "pid", None),
                             "process_generation": self.recording_process_generation,
                             "input_desktop": desktop_state,
-                            "stop_frame_padding": "pending_finalization",
+                            "stop_frame_padding": False,
                         },
                         level="WARN",
                     )
                     try:
                         self.status_var.set(
-                            "Windows открыл защищённый экран. Ожидаю возврата; "
-                            "недоступный интервал будет дополнен стоп-кадром при сохранении."
+                            "Windows открыла защищённый экран. "
+                            "Ожидаю возврата рабочего стола."
                         )
                     except Exception:
                         pass
@@ -572,13 +572,13 @@ class ProcessMixin:
                 "capture_unavailable_seconds": round(waited_seconds, 6),
                 "last_video_frame": last_frame,
                 "last_video_frame_out_time_seconds": last_frame_out_time,
-                "stop_frame_padding": "finite_padding_pending_after_segment_close",
+                "stop_frame_padding": False,
             }
             self.current_capture_access_lost = None
             self.current_capture_access_lost_wait_logged = False
             reason = (
                 "Windows временно переключил запись на защищённый рабочий стол. "
-                "Недоступный интервал будет дополнен стоп-кадром при сохранении. "
+                "Часть кадров недоступна. "
                 "После возврата обычного рабочего стола захват продолжится в новом сегменте."
             )
             self._request_capture_recovery(

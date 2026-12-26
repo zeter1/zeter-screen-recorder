@@ -11,7 +11,6 @@ class RestartCompletion(unittest.TestCase):
         a.is_pause_transitioning=True
         a.automatic_segment_restart_thread=object()
         a.automatic_segment_restart_generation=3
-        a.capture_recovery_segments={self.original[0]:{}}
         a.segment_index=1
         a.recording_failure_reason=None
         a.append_problem_error=Mock()
@@ -48,7 +47,6 @@ class RestartCompletion(unittest.TestCase):
         self.assertEqual(self.start_calls,[(False,True)])
         self.assertEqual(a.segments,self.original+["synthetic-resumed.mkv"])
         self.assertIs(a.process,self.new_process)
-        self.assertEqual(a.capture_recovery_segments[self.original[0]]["resume_segment_path"],a.segments[-1])
         a.schedule_recording_watchdog.assert_called_once()
         a.stop_button.configure.assert_called_with(state="normal")
         a.set_rec_state.assert_called_with("recording")

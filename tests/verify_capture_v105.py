@@ -488,22 +488,16 @@ class Capture(unittest.TestCase):
                 self.assertFalse(a.child_processes)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg integration")
-    def test_repair_keeps_dxgi_pause_and_both_sound_sources(self):
+    def test_capture_gap_preserves_only_actual_frames_and_both_sound_sources(self):
         import verify_capture_recovery as recovery
         a = self.a
-        validate = a.validate_media_file
-        def fail_first(path, *args, **kwargs):
-            a.validate_media_file = validate
-            raise RuntimeError("controlled initial container failure")
-        a.validate_media_file = fail_first
         a.get_current_recording_log_path = lambda: self.folder / "nonexistent" / "denied.log"
         with patch.object(recovery, "harness", return_value=a):
             recovery.media_check(self.folder, Path(a.ffmpeg_path), "libx264", ".mp4")
-        self.assertTrue(any(e == "invalid_segment_repaired" for e, _ in a.events))
-        self.assertEqual(a.capture_recovery_segments[str(a.segments[0])]["plan"]["padding_frames"], 42)
-        self.assertEqual(len(self._picture(a, a.output_path)) // (160*96*3//2), 102)
+        self.assertTrue(a.recording_failure_reason)
+        self.assertEqual(len(self._picture(a, a.output_path)) // (160*96*3//2), 60)
         pcm = memoryview(self._sound(a, a.output_path)).cast("h")
-        for t, hz in ((1.4, 220), (1.4, 440), (2.8, 880)):
+        for t, hz in ((0.4, 220), (0.4, 440), (1.4, 880)):
             samples = pcm[int(t*48000):int(t*48000)+9600]
             self.assertEqual(len(samples), 9600)
             tone = abs(sum(x * cmath.exp(-2j*cmath.pi*hz*i/48000) for i,x in enumerate(samples))) / len(samples)

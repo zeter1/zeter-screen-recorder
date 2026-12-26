@@ -269,14 +269,9 @@ class LiveAudio(unittest.TestCase):
         self.assert_tones(pcm, .45, False, False)
         for center, mic_on, system_on in windows:
             self.assert_tones(pcm, 1 + center, mic_on, system_on)
-        restored = a.assemble_recovered_session(self.folder, [], self.folder)
-        self.assertEqual(self.picture(restored), expected)
-        pcm = self.sound(restored)
-        self.assert_tones(pcm, .45, False, False)
-        for center, mic_on, system_on in windows:
-            self.assert_tones(pcm, 1 + center, mic_on, system_on)
+        self.assertFalse(list(self.folder.glob("*.sync.json")))
         print("Verified frames", len(expected) // (160 * 96 * 3 // 2),
-              "tone windows", len(windows) + 1, "per saved/recovered output", flush=True)
+              "tone windows", len(windows) + 1, "in saved output", flush=True)
 
 
 if __name__ == "__main__":

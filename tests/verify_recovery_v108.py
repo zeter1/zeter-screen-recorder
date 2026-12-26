@@ -1,9 +1,7 @@
-"""Synthetic Windows recovery and publication cases, no real devices or desktop."""
+"""Synthetic Windows capture and publication cases, no real devices or desktop."""
 from pathlib import Path
 from unittest.mock import patch, Mock
 import os
-import queue
-import shutil
 import subprocess
 import time
 import unittest
@@ -13,16 +11,11 @@ from screen_recorder.app import ScreenRecorderProWin11 as Recorder
 from screen_recorder.components.live_audio import FFmpegAudioTrack
 
 
-class Recovery(unittest.TestCase):
+class Recording(unittest.TestCase):
     setUp = safety.SaveSafety.setUp
     video = safety.SaveSafety.video
     raw = safety.SaveSafety.raw
     wav = safety.SaveSafety.wav
-
-    def scan(self):
-        self.app.hotkey_action_queue = queue.Queue()
-        self.app.scan_orphan_segments_worker(None, [self.root], None, self.root)
-        return self.app.hotkey_action_queue.get_nowait()[-1]
 
     def test_bad_tail_normal(self):
         first = self.video()
@@ -43,48 +36,6 @@ class Recovery(unittest.TestCase):
         self.assertTrue(bad.exists() and first.exists())
         self.assertIn("неполная", a.output_path.name.lower())
 
-    def test_crash_and_duplicate(self):
-        first = self.video()
-        second = self.session / "segment_0002.mp4"
-        second.touch()
-        self.assertTrue(self.scan())
-        file = self.app.assemble_recovered_session(self.session, [first, second])
-        self.assertEqual(self.raw(first), self.raw(file))
-        self.assertIn("частич", file.name.lower())
-        self.assertFalse(self.scan())
-        second.write_bytes(b"changed")
-        self.assertTrue(self.scan())
-
-    def test_saved_session_changed_or_missing_output(self):
-        first = self.video()
-        file = self.app.assemble_recovered_session(self.session, [first])
-        self.assertFalse(self.scan())
-        file.rename(self.root / "renamed.mkv")
-        self.assertTrue(self.scan())
-
-    def test_blocked_second_segment_remains_recoverable(self):
-        first, second = self.video(), self.video(2, color="blue")
-        check = self.app.inspect_recovery_video
-        def block(path):
-            if path == second:
-                raise RuntimeError("unreadable")
-            return check(path)
-        with patch.object(self.app, "inspect_recovery_video", side_effect=block), \
-                patch.object(self.app, "try_repair_invalid_segment", return_value=None):
-            partial = self.app.assemble_recovered_session(self.session, [first, second])
-        self.assertIn("Частично", partial.name)
-        self.assertTrue(self.scan())
-        complete = self.app.assemble_recovered_session(self.session, [first, second])
-        self.assertEqual(self.raw(complete), self.raw(first) + self.raw(second))
-        self.assertFalse(self.scan())
-
-    def test_repair_without_ffprobe(self):
-        first = self.video()
-        self.app.get_ffprobe_path = lambda: None
-        repaired = self.app.try_repair_invalid_segment(first, "test")
-        self.assertIsNotNone(repaired)
-        self.assertEqual(self.raw(first), self.raw(repaired))
-
     def test_truncated_video(self):
         for ext in (".mp4", ".mkv"):
             with self.subTest(ext=ext):
@@ -95,15 +46,16 @@ class Recovery(unittest.TestCase):
                         "libx264", "-preset", "ultrafast", "-bf", "0", "-g", "15"]
                 self.app.append_segment_container_options(args, path)
                 safety.checked(self.app, [*args, str(path)])
-                raw = self.raw(path)
                 path.write_bytes(path.read_bytes()[:int(path.stat().st_size*.8)])
                 damaged = path.read_bytes()
-                result = self.app.assemble_recovered_session(folder, [path])
-                decoded = self.raw(result)
-                self.assertGreaterEqual(len(decoded), 45*160*96*3)
-                self.assertEqual(decoded, raw[:len(decoded)])
+                self.app.segments = [path]
+                self.app.output_path = folder / ("recording" + ext)
+                candidate = self.app.prepare_recording_output()
+                with self.assertRaisesRegex(RuntimeError, "Нет читаемых"):
+                    self.app.merge_segments()
+                self.assertFalse(candidate.exists())
+                self.assertFalse(self.app.output_path.exists())
                 self.assertEqual(path.read_bytes(), damaged)
-                self.assertIn("частич", result.name.lower())
                 self.assertFalse(self.app.child_processes)
 
     def test_sharing_violation_only(self):
@@ -130,23 +82,6 @@ class Recovery(unittest.TestCase):
         self.assertEqual(denied.call_count, 1)
         self.assertEqual(candidate.read_bytes(), b"other")
 
-    def test_explicit_partial_recovery_keeps_unsynced_audio_separate(self):
-        first = self.video()
-        self.wav(first)
-        second = self.video(2, color="blue")
-        orphan = self.wav(second)
-        orphan.with_suffix(".sync.json").unlink()
-        results = queue.Queue()
-        self.app.orphan_recovery_worker([(self.session, [first, second])], self.root, results)
-        outputs, errors = results.get_nowait()
-        self.assertEqual(errors, [])
-        self.assertIn("Частично", outputs[0].name)
-        self.assertEqual(self.raw(outputs[0]), self.raw(first) + self.raw(second))
-        pcm = memoryview(self.raw(outputs[0], audio=True)).cast("h")
-        self.assertGreater(max(pcm[1500:6000]), 500)
-        self.assertLess(max(map(abs, pcm[11000:14000])), 5)
-        self.assertTrue(orphan.exists())
-
     def test_probe_identity_ignores_access_only(self):
         path = self.video()
         a = self.app
@@ -170,29 +105,20 @@ class Recovery(unittest.TestCase):
         first = self.video()
         wav = self.wav(first, duration=0.3)
         original = wav.read_bytes()
-        result = self.app.assemble_recovered_session(self.session, [first])
-        self.assertIn("Частично", result.name)
+        a = self.app
+        a.segments = [first]
+        a.output_path = self.root / "result.mp4"
+        a.python_loopback_audio_segments[str(first)] = wav
+        a.python_loopback_sync_metadata[str(first)] = {
+            "live_audio": True, "sync_plan": a.build_python_loopback_sync_plan(100, 100)}
+        result = a.prepare_recording_output()
+        a.merge_segments()
+        self.assertIn("не полностью", a.recording_failure_reason)
         self.assertEqual(self.raw(result), self.raw(first))
         pcm = memoryview(self.raw(result, audio=True)).cast("h")
         self.assertGreater(max(pcm[500:1500]), 500)
         self.assertLess(max(map(abs, pcm[5000:6000])), 5)
         self.assertEqual(original, wav.read_bytes())
-        self.assertFalse(self.scan())
-
-    def test_malformed_sync_preserves_video(self):
-        first = self.video()
-        wav = self.wav(first)
-        marker = wav.with_suffix(".sync.json")
-        original = marker.read_bytes()
-        marker.write_bytes(b"[]")
-        result = self.app.assemble_recovered_session(self.session, [first], allow_partial_audio=True)
-        self.assertIn("Частично", result.name)
-        self.assertEqual(self.raw(first), self.raw(result))
-        self.assertFalse(self.app.inspect_recovery_video(result)["audio"])
-        self.assertTrue(wav.exists())
-        self.assertFalse(self.scan())
-        marker.write_bytes(original)
-        self.assertTrue(self.scan())
 
     def test_motion_windows(self):
         from screen_recorder.diagnostic_analysis import _low_cadence_window

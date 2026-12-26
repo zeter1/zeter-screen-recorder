@@ -38,12 +38,11 @@ class Faults(unittest.TestCase):
             x.log_handle=Mock()
             x.log_handle.write.side_effect=OSError('disk full logging')
             x.log_exception=Mock(); x.problem_log_event=Mock(); x.write_python_loopback_audio_sync_report=Mock()
-            x.persist_loopback_recovery_anchor=Mock()
             before=wav.read_bytes()
             self.assertEqual(x.stop_python_loopback_for_current_segment(),wav)
             self.assertEqual(wav.read_bytes(),before)
             self.assertEqual(x.python_loopback_audio_segments[str(video)],wav)
-            x.persist_loopback_recovery_anchor.assert_called_once()
+            self.assertFalse(wav.with_suffix(".sync.json").exists())
 
     def test_transient_history_read_failure_cannot_overwrite_valid_rows(self):
         with tempfile.TemporaryDirectory() as d:
@@ -109,11 +108,10 @@ class Faults(unittest.TestCase):
             x.python_loopback_audio_segments={str(video):wav}
             x.log_handle=Mock(); x.log_handle.write.side_effect=OSError('disk full logging')
             x.log_exception=Mock(); x.problem_log_event=Mock(); x.write_python_loopback_audio_sync_report=Mock(); x.log_message=Mock()
-            x.persist_loopback_recovery_anchor=Mock()
             self.assertIsNone(x.stop_python_loopback_for_current_segment())
             self.assertNotIn(str(video),x.python_loopback_audio_segments)
             self.assertTrue(x.recording_failure_reason)
-            x.persist_loopback_recovery_anchor.assert_not_called()
+            self.assertFalse(wav.with_suffix(".sync.json").exists())
             self.assertEqual(wav.read_bytes(),b'invalid')
 
 if __name__=='__main__': unittest.main()

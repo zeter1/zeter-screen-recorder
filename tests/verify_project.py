@@ -181,7 +181,7 @@ def main() -> int:
         "summarize_resource_pressure",
         "summarize_visual_diagnostic_coverage",
         "should_skip_final_timing_validation",
-        "try_repair_invalid_segment",
+        "clear_recent_history",
         "build_overview_settings",
         "build_controls_settings",
         "refresh_settings_overview",

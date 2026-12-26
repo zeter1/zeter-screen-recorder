@@ -1,10 +1,9 @@
-"""Synthetic regression checks for save/recovery. Never captures screen/devices.
+"""Synthetic regression checks for normal saving. Never captures screen/devices.
 Run: python verify_save_safety.py --ffmpeg C:/ffmpeg/bin/ffmpeg.exe
 """
 import argparse
 import hashlib
 import math
-import queue
 import shutil
 import struct
 import tempfile
@@ -51,7 +50,7 @@ class SaveSafety(unittest.TestCase):
         for path, digest in originals.items():
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
 
-    def wav(self, source, duration=1, early=0):
+    def wav(self, source, duration=1):
         path = source.with_suffix(".system_loopback.wav")
         # Match the app-owned standard 44-byte PCM WAV, not FFmpeg's metadata chunks.
         with wave.open(str(path), "wb") as f:
@@ -61,8 +60,6 @@ class SaveSafety(unittest.TestCase):
                 x = int(5000*math.sin(2*math.pi*600*n/48000))
                 samples += struct.pack("<hh",x,x)
             f.writeframes(samples)
-        self.app.persist_loopback_recovery_anchor(source,path,{
-            "loopback_capture_start_perf":100.,"video_capture_start_perf":100.+early})
         return path
 
     def raw(self, path, audio=False):
@@ -71,87 +68,52 @@ class SaveSafety(unittest.TestCase):
                  ["-map","0:v:0","-vf","format=rgb24","-fps_mode","passthrough","-f","rawvideo","-"])
         return checked(self.app,args)
 
-    def test_recovery_audio_and_originals_preserved(self):
-        source=self.video(); wav=self.wav(source)
-        before={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in (source,wav)}
-        output=self.app.assemble_recovered_session(self.session,[source])
-        info=self.app.inspect_recovery_video(output)
-        self.assertEqual(info["frames"],30); self.assertTrue(info["audio"])
-        self.assertEqual(self.raw(source),self.raw(output))
-        pcm=self.raw(output,audio=True); values=struct.unpack(f"<{len(pcm)//2}h",pcm)
-        self.assertGreater(math.sqrt(sum(x*x for x in values)/len(values)),1000)
-        for path,digest in before.items():
-            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),digest)
-
-    def test_derivative_not_a_second_segment(self):
-        source=self.video(); wav=self.wav(source)
-        copy=self.session/'segment_0001_with_system_audio.mp4'
-        self.app.python_loopback_sync_metadata[str(source)]={"sync_plan":self.app.build_python_loopback_sync_plan(100,100)}
-        self.app.mix_python_loopback_audio_into_segment(source,wav,copy)
-        self.assertEqual(self.app.select_recovery_segments(self.session),[source])
-        output=self.app.assemble_recovered_session(self.session,[source,copy])
-        self.assertEqual(self.app.inspect_recovery_video(output)["frames"],30)
-        self.assertLess(self.app.inspect_recovery_video(output)["duration"],1.15)
-        self.assertTrue(copy.exists())
-
-    def test_missing_or_stale_anchor_preserves_inputs(self):
-        source=self.video(); wav=self.wav(source)
-        sidecar=wav.with_suffix('.sync.json'); saved=sidecar.read_bytes(); sidecar.unlink()
-        with self.assertRaises(RuntimeError): self.app.assemble_recovered_session(self.session,[source])
-        self.assertTrue(source.exists() and wav.exists())
-        self.assertFalse(list(self.root.glob('*.mkv')))
-        sidecar.write_bytes(saved)
-        with wav.open('ab') as f: f.write(b'x')
-        with self.assertRaises(RuntimeError): self.app.assemble_recovered_session(self.session,[source])
-        self.assertTrue(source.exists() and wav.exists())
-
-    def test_sequence_each_once_with_audio_in_second_segment(self):
-        first=self.video(1,color='red'); second=self.video(2,color='blue'); self.wav(second)
-        output=self.app.assemble_recovered_session(self.session,[first,second])
-        info=self.app.inspect_recovery_video(output)
-        self.assertEqual(info['frames'],60); self.assertTrue(info['audio'])
-        self.assertEqual(self.raw(output),self.raw(first)+self.raw(second))
-        pcm=self.raw(output,audio=True); values=struct.unpack(f'<{len(pcm)//2}h',pcm)
-        first_rms=math.sqrt(sum(x*x for x in values[1000:6000])/5000)
-        last_rms=math.sqrt(sum(x*x for x in values[10000:15000])/5000)
-        self.assertLess(first_rms,2); self.assertGreater(last_rms,1000)
-
-    def test_recovery_worker_uses_snapshot_without_tk(self):
-        source=self.video(); self.wav(source)
-        def forbidden():
-            raise AssertionError("worker touched Tk")
-        self.app.output_folder=SimpleNamespace(get=forbidden)
-        results=queue.Queue(maxsize=1)
-        self.app.orphan_recovery_worker([(self.session,[source])],self.root,results)
-        outputs,errors=results.get_nowait()
-        self.assertEqual(errors,[]); self.assertEqual(len(outputs),1)
-        self.assertTrue(self.app.inspect_recovery_video(outputs[0])['audio'])
+    def inspect_output(self, path):
+        return {"frames": len(self.raw(path)) // (160 * 96 * 3),
+                "audio": self.app.media_has_audio_stream(path),
+                "timing": self.app.probe_av_stream_timing(path)}
 
     def test_missing_required_wav_not_published(self):
-        source=self.video(); wav=self.wav(source); wav.unlink()
-        with self.assertRaises(RuntimeError): self.app.assemble_recovered_session(self.session,[source])
-        self.assertTrue(source.exists()); self.assertFalse(list(self.root.glob('*.mkv')))
+        source = self.video()
+        wav = self.wav(source)
+        wav.unlink()
+        self.app.segments = [source]
+        self.app.python_loopback_audio_segments[str(source)] = wav
+        self.app.output_path = self.root / "result.mp4"
+        candidate = self.app.prepare_recording_output()
+        with self.assertRaisesRegex(RuntimeError, "звук"):
+            self.app.merge_segments()
+        self.assertTrue(source.exists())
+        self.assertFalse(candidate.exists())
 
-    def test_bad_original_or_missing_segment_not_published(self):
-        source=self.video(2)
-        with self.assertRaises(RuntimeError): self.app.assemble_recovered_session(self.session,[source])
-        source.rename(self.session/'segment_0001.mp4')
-        source=self.session/'segment_0001.mp4'; source.write_bytes(b'broken')
-        with self.assertRaises(RuntimeError): self.app.assemble_recovered_session(self.session,[source])
-        self.assertTrue(source.exists()); self.assertFalse(list(self.root.glob('*.mkv')))
+    def test_segment_order_when_enabling_sound_after_pause(self):
+        first, second = self.video(1, color="red"), self.video(2, color="blue")
+        a = self.app
+        a.segments = [first, second]
+        a.output_path = self.root / "recording.mp4"
+        wav = self.wav(second)
+        a.python_loopback_audio_segments[str(second)] = wav
+        a.python_loopback_sync_metadata[str(first)] = {"live_audio": True, "status": "silent"}
+        a.python_loopback_sync_metadata[str(second)] = {
+            "live_audio": True, "sync_plan": a.build_python_loopback_sync_plan(100, 100)}
+        output = a.prepare_recording_output()
+        a.merge_segments()
+        self.assertEqual(self.raw(output), self.raw(first) + self.raw(second))
+        samples = memoryview(self.raw(output, audio=True)).cast("h")
+        self.assertLess(max(map(abs, samples[1000:6000])), 5)
+        self.assertGreater(max(samples[10000:15000]), 1000)
+        self.assertTrue(wav.is_file())
 
     def test_early_audio_is_trimmed_but_actual_truncation_rejected(self):
-        source=self.video(duration=2); wav=self.wav(source,duration=13,early=11)
+        source=self.video(duration=2); wav=self.wav(source,duration=13)
         self.app.python_loopback_sync_metadata[str(source)]={'sync_plan':self.app.build_python_loopback_sync_plan(100,111)}
         out=self.session/'mixed.mp4'
         self.app.mix_python_loopback_audio_into_segment(source,wav,out)
-        self.assertEqual(self.app.inspect_recovery_video(out)['frames'],60)
-        self.assertTrue(self.app.inspect_recovery_video(out)['audio'])
+        self.assertEqual(self.inspect_output(out)['frames'],60)
+        self.assertTrue(self.inspect_output(out)['audio'])
         self.app.python_loopback_sync_metadata[str(source)]={'sync_plan':self.app.build_python_loopback_sync_plan(100,100)}
         with self.assertRaises(RuntimeError): self.app.mix_python_loopback_audio_into_segment(source,wav,self.session/'bad.mp4')
         self.assertFalse((self.session/'bad.mp4').exists())
-        recovered=self.app.assemble_recovered_session(self.session,[source])
-        self.assertEqual(self.app.inspect_recovery_video(recovered)['frames'],60)
 
     def test_normal_save_candidate_and_collision_keep_scenes_and_audio(self):
         first = self.video(1, color='red')
@@ -172,7 +134,7 @@ class SaveSafety(unittest.TestCase):
                 candidate = app.prepare_recording_output()
                 app.merge_segments()
                 self.assertFalse(destination.exists())
-                info = app.inspect_recovery_video(candidate)
+                info = self.inspect_output(candidate)
                 merge_events = [data for event, data in app.events if event == 'merge_command_finish']
                 self.assertEqual(merge_events[-1]['output_path'], candidate)
                 self.assertTrue(merge_events[-1]['exists'])
@@ -189,7 +151,7 @@ class SaveSafety(unittest.TestCase):
                 destination.write_bytes(b'existing recording')
                 saved = app.publish_recording_output()
                 self.assertEqual(destination.read_bytes(), b'existing recording')
-                self.assertEqual(app.inspect_recovery_video(saved)['frames'], 30 * len(sources))
+                self.assertEqual(self.inspect_output(saved)['frames'], 30 * len(sources))
                 self.assertTrue(all(source.exists() for source in sources))
 
 class AutoStopSafety(unittest.TestCase):

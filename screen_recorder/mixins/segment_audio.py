@@ -383,28 +383,6 @@ class SegmentAudioMixin:
             from ..gui_dispatch import report_error
             report_error(self, "recording_audio_started", exc)
 
-    def persist_loopback_recovery_anchor(self, segment, wav_path, metadata):
-        """Single stop-worker owns this sidecar; it survives disabled diagnostic logs."""
-        metadata = metadata or {}
-        plan = self.build_python_loopback_sync_plan(
-            metadata.get("loopback_capture_start_perf"), metadata.get("video_capture_start_perf")
-        )
-        if plan.get("status") == "unknown_missing_monotonic_anchor":
-            return
-        payload = {"schema": "screen_recorder_loopback_recovery_v1",
-                   "loopback_capture_start_perf": metadata["loopback_capture_start_perf"],
-                   "video_capture_start_perf": metadata["video_capture_start_perf"]}
-        for key, value in (("video", segment), ("wav", wav_path)):
-            path = Path(value)
-            stat = path.stat()
-            payload[key] = {"name": path.name, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
-        try:
-            atomic_write_text(Path(wav_path).with_suffix(".sync.json"),
-                              json.dumps(payload, ensure_ascii=False, indent=2))
-            self.remember_recording_artifact(Path(wav_path).with_suffix(".sync.json"))
-        except Exception as exc:
-            self.log_exception("persist_loopback_recovery_anchor", exc)
-
     def stop_python_loopback_for_current_segment(self):
         tracks = getattr(self, "live_audio_tracks", None)
         self.live_audio_tracks = None
@@ -545,11 +523,6 @@ class SegmentAudioMixin:
         # log disk must never suppress otherwise usable audio.
         if segment and wav_path and finished and size > 44:
             self.python_loopback_audio_segments[str(Path(segment))] = Path(wav_path)
-            if stop_error is None:
-                try:
-                    self.persist_loopback_recovery_anchor(segment, wav_path, metadata)
-                except Exception as exc:
-                    self.log_exception("persist_loopback_recovery_anchor", exc)
         elif segment:
             self.python_loopback_audio_segments.pop(str(Path(segment)), None)
         try:
@@ -661,7 +634,7 @@ class SegmentAudioMixin:
         )
 
     def _audio_mux_args(self, tracks, embedded=False):
-        """One audio encode for normal saving and recovery. No change to video."""
+        """Mix the captured tracks once, leaving the video stream untouched."""
         inputs = []
         filters = []
         labels = []
@@ -709,10 +682,16 @@ class SegmentAudioMixin:
             if not Path(wav_path).is_file() or Path(wav_path).stat().st_size <= 44:
                 raise RuntimeError(
                     f"Обязательный системный звук отсутствует или пуст: {wav_path}. "
-                    "Сохранение остановлено; исходные сегменты оставлены для восстановления."
+                    "Сохранение остановлено. Исходные сегменты сохранены."
                 )
             self.remember_recording_artifact(wav_path)
-            mixed_path = Path(segment).with_name(Path(segment).stem + "_with_system_audio" + Path(segment).suffix)
+            candidate = getattr(self, "pending_output_path", None)
+            live = self.python_loopback_sync_metadata.get(str(segment), {}).get("live_audio")
+            if (live and len(segments) == 1 and candidate is not None
+                    and candidate.suffix.lower() in (".mp4", ".mov", ".mkv")):
+                mixed_path = candidate
+            else:
+                mixed_path = Path(segment).with_name(Path(segment).stem + "_with_system_audio" + Path(segment).suffix)
             try:
                 self.mix_python_loopback_audio_into_segment(Path(segment), Path(wav_path), mixed_path)
                 self.validate_media_file(mixed_path, label="сегмент с системным звуком")
@@ -728,6 +707,18 @@ class SegmentAudioMixin:
                 ) from exc
         return prepared
 
+    @staticmethod
+    def _recorded_wav_duration(path):
+        """The PCM header is finalized before mixing, even without FFprobe."""
+        try:
+            with wave.open(str(path), "rb") as stream:
+                frames = stream.getnframes()
+                if frames <= 0:
+                    raise RuntimeError("Звуковая дорожка пуста. Исходники сохранены.")
+                return frames / stream.getframerate()
+        except (OSError, EOFError, wave.Error) as exc:
+            raise RuntimeError("Не удалось прочитать записанный WAV. Исходники сохранены.") from exc
+
     def mix_python_loopback_audio_into_segment(self, segment_path, wav_path, output_path):
         audio_bitrate = self.get_recording_audio_bitrate_safe()
         segment_key = str(Path(segment_path))
@@ -742,6 +733,14 @@ class SegmentAudioMixin:
                 plans.append(metadata["second_track"]["sync_plan"])
             if any(plan.get("status") == "unknown_missing_monotonic_anchor" for plan in plans):
                 raise RuntimeError("Нет надёжной привязки звука к первому кадру. Исходники сохранены.")
+        known_gap = bool(metadata.get("capture_access_lost"))
+        if known_gap:
+            # Keep full WAV originals. Only audio covered by real video goes
+            # into the clip. Never silently relax the normal truncation guard.
+            warning = "Звук за пределами доступных кадров остался в исходных WAV."
+            reason = self.recording_failure_reason or ""
+            if warning not in reason:
+                self.recording_failure_reason = f"{reason}\n{warning}".strip()
         loopback_filter = self.build_python_loopback_audio_filter(sync_plan)
         mix_timeout_seconds = self.calculate_python_loopback_mix_timeout(None, None)
 
@@ -759,11 +758,7 @@ class SegmentAudioMixin:
         if not metadata.get("live_audio"):
             self._check_requested_audio(segment_path, source_video_timing,
                                         mic_only=True, present=has_segment_audio)
-        try:
-            source_loopback_duration = self.get_media_duration(wav_path)
-        except Exception as exc:
-            source_loopback_duration = None
-            source_video_timing["loopback_probe_error"] = repr(exc)
+        source_loopback_duration = self._recorded_wav_duration(wav_path)
         try:
             video_duration_before = source_video_timing.get("video_duration")
             duration_difference_before = (
@@ -787,7 +782,7 @@ class SegmentAudioMixin:
                 truncated_sources.append("segment_audio")
             if self.is_segment_video_capture_truncated(video_duration_before, effective_loopback_timeline_duration):
                 truncated_sources.append("coreaudio_loopback")
-            if truncated_sources:
+            if truncated_sources and not known_gap:
                 failure_details = {
                     "segment_path": str(segment_path),
                     "wav_path": str(wav_path),
@@ -875,19 +870,27 @@ class SegmentAudioMixin:
             path = Path(second["wav_path"])
             self.remember_recording_artifact(path)
             plan = second["sync_plan"]
-            duration = float(self.get_media_duration(path))
+            duration = self._recorded_wav_duration(path)
             effective = duration - plan["trim_loopback_start_seconds"] + plan["delay_loopback_start_seconds"]
             video_seconds = source_video_timing.get("video_duration")
-            if duration <= plan["trim_loopback_start_seconds"] or self.is_segment_video_capture_truncated(video_seconds, effective):
+            if (duration <= plan["trim_loopback_start_seconds"]
+                    or (not known_gap and self.is_segment_video_capture_truncated(video_seconds, effective))):
                 raise RuntimeError("Вторая звуковая дорожка не соответствует видео. Исходники сохранены.")
             if self.is_python_loopback_duration_incomplete(video_seconds, effective, 0.25):
                 self.mark_system_audio_incomplete("Вторая дорожка прервалась до конца видео.",
                                                   segment=segment_path, source=second["source"])
             tracks.append((path, plan))
-        command = [self.ffmpeg_path, "-y", "-hide_banner", "-loglevel", "warning", "-i", str(segment_path)]
+        direct = output_path == getattr(self, "pending_output_path", None)
+        command = [self.ffmpeg_path, "-nostdin", "-n" if direct else "-y",
+                   "-hide_banner", "-loglevel", "warning", "-i", str(segment_path)]
         command += self._audio_mux_args(tracks, embedded=has_segment_audio)
         command += ["-c:v", "copy", "-c:a", "aac", "-b:a", audio_bitrate,
-                    "-ar", "48000", "-ac", "2", "-shortest", str(output_path)]
+                    "-ar", "48000", "-ac", "2", "-shortest"]
+        if direct and output_path.suffix.lower() in (".mp4", ".mov"):
+            command += ["-movflags", "+faststart", "-video_track_timescale", str(self.MP4_VIDEO_TRACK_TIMESCALE)]
+            if getattr(self, "recording_save_hevc", False):
+                command += ["-tag:v", "hvc1"]
+        command.append(str(output_path))
         log_path = self.get_current_recording_log_path()
         with _SegmentLog(self, log_path) as log:
             log.write("\n\n--- MIX PYTHON COREAUDIO LOOPBACK ---\n")
@@ -906,7 +909,7 @@ class SegmentAudioMixin:
         if result.returncode != 0:
             raise RuntimeError(f"Не удалось подмешать системный звук CoreAudio. {(result.stderr or '').strip()}")
         try:
-            mixed_timing = self.probe_av_stream_timing(output_path)
+            mixed_timing = self.probe_av_stream_timing(output_path) or {}
             metadata.update({
                 "status": "incomplete" if metadata.get("status") == "incomplete" else "mixed",
                 "alignment_applied": True,
@@ -1070,7 +1073,8 @@ class SegmentAudioMixin:
                 continue
 
             # Остаток до одного AAC-пакета не должен накапливаться на стыках.
-            if (len(segments) == 1 and timing.get("aac_tail_copy_eligible") and end_gap is not None
+            if (len(segments) == 1 and segment != getattr(self, "pending_output_path", None)
+                    and timing.get("aac_tail_copy_eligible") and end_gap is not None
                     and -0.25 <= end_gap < -0.08 and Path(segment).suffix.lower() == ".mp4"):
                 trimmed = self._copy_short_aac_tail(Path(segment), timing)
                 if trimmed is not None:

@@ -212,7 +212,7 @@ screen_recorder/mixins/timing.py       PTS/DTS/FPS и итоговая пров�
 screen_recorder/mixins/smoothness_diagnostics.py
                                        progress, нагрузка, анализ кадров и AI-отчёт
 screen_recorder/mixins/problem_logs.py папки и файлы логов 00–15
-screen_recorder/mixins/finalize.py     склейка, восстановление, финальный файл
+screen_recorder/mixins/finalize.py     проверка текущих сегментов, склейка и финальный файл
 screen_recorder/mixins/ui.py           основное окно и настройки
 screen_recorder/mixins/settings.py     settings.json и миграции
 screen_recorder/mixins/lifecycle.py    безопасное закрытие
