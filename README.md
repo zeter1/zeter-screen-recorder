@@ -331,7 +331,7 @@ GitHub Actions запускает проверки на Windows с Python 3.12 �
 - [GitHub](https://github.com/zeter1)
 - [Логотип SVG](Docs/branding/logo.svg)
 
-- [Email](mailto:zeter11@gmail.com)
+- `zeter11@gmail.com`
 - [Telegram](https://t.me/zeter1)
 - [Telegram-группа](https://t.me/zeterchat)
 - [Сайт](https://dkoles.com/)
