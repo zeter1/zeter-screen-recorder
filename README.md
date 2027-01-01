@@ -24,7 +24,9 @@
 
 **Русский** · [English](README_EN.md)
 
-[Сайт разработчика](https://dkoles.com/) · [Telegram](https://t.me/zeter1) · [GitHub](https://github.com/zeter1)
+- [Сайт разработчика](https://dkoles.com/)
+- [Telegram](https://t.me/zeter1)
+- [GitHub](https://github.com/zeter1)
 
 </div>
 
@@ -324,14 +326,28 @@ GitHub Actions запускает проверки на Windows с Python 3.12 �
 
 ## Контакты для связи
 
-Дмитрий Колесниченко · [GitHub](https://github.com/zeter1) · [Логотип SVG](Docs/branding/logo.svg)
+Дмитрий Колесниченко
 
-- [Email](mailto:zeter11@gmail.com) · [Telegram](https://t.me/zeter1) · [Telegram-группа](https://t.me/zeterchat) · [Сайт](https://dkoles.com/)
-- [LinkedIn](https://www.linkedin.com/in/zeter/) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)
+- [GitHub](https://github.com/zeter1)
+- [Логотип SVG](Docs/branding/logo.svg)
+
+- [Email](mailto:zeter11@gmail.com)
+- [Telegram](https://t.me/zeter1)
+- [Telegram-группа](https://t.me/zeterchat)
+- [Сайт](https://dkoles.com/)
+- [LinkedIn](https://www.linkedin.com/in/zeter/)
+- [Facebook](https://www.facebook.com/zeter1)
+- [VK](https://vk.ru/zeter1)
+- [Instagram](https://www.instagram.com/zeter1992/)
+- [TenChat](https://tenchat.ru/zeter)
+- [X](https://x.com/zeter1)
+- [Threads](https://www.threads.com/@zeter1992)
+- [OK](https://ok.ru/zeter1)
 
 
 ## Другие проекты ZeTer
 
-[Портфолио](https://dkoles.com/) · [Все репозитории](https://github.com/zeter1?tab=repositories)
+- [Портфолио](https://dkoles.com/)
+- [Все репозитории](https://github.com/zeter1?tab=repositories)
 
 Если программа полезна, поддержите проект звездой на [GitHub](https://github.com/zeter1/zeter-screen-recorder).
