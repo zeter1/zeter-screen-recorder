@@ -333,7 +333,7 @@ Dmitry Kolesnichenko
 - [GitHub](https://github.com/zeter1)
 - [SVG logo](Docs/branding/logo.svg)
 
-- [Email](mailto:zeter11@gmail.com)
+- `zeter11@gmail.com`
 - [Telegram](https://t.me/zeter1)
 - [Telegram group](https://t.me/zeterchat)
 - [Website](https://dkoles.com/)
