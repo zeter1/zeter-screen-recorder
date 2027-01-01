@@ -24,7 +24,9 @@ No separate Python or FFmpeg installation required.
 
 [Русский](README.md) · **English**
 
-[Developer website](https://dkoles.com/) · [Telegram](https://t.me/zeter1) · [GitHub](https://github.com/zeter1)
+- [Developer website](https://dkoles.com/)
+- [Telegram](https://t.me/zeter1)
+- [GitHub](https://github.com/zeter1)
 
 </div>
 
@@ -326,14 +328,28 @@ Source code is published for inspection and portfolio review. No open-source lic
 
 ## Developer contacts
 
-Dmitry Kolesnichenko · [GitHub](https://github.com/zeter1) · [SVG logo](Docs/branding/logo.svg)
+Dmitry Kolesnichenko
 
-- [Email](mailto:zeter11@gmail.com) · [Telegram](https://t.me/zeter1) · [Telegram group](https://t.me/zeterchat) · [Website](https://dkoles.com/)
-- [LinkedIn](https://www.linkedin.com/in/zeter/) · [Facebook](https://www.facebook.com/zeter1) · [VK](https://vk.ru/zeter1) · [Instagram](https://www.instagram.com/zeter1992/) · [TenChat](https://tenchat.ru/zeter) · [X](https://x.com/zeter1) · [Threads](https://www.threads.com/@zeter1992) · [OK](https://ok.ru/zeter1)
+- [GitHub](https://github.com/zeter1)
+- [SVG logo](Docs/branding/logo.svg)
+
+- [Email](mailto:zeter11@gmail.com)
+- [Telegram](https://t.me/zeter1)
+- [Telegram group](https://t.me/zeterchat)
+- [Website](https://dkoles.com/)
+- [LinkedIn](https://www.linkedin.com/in/zeter/)
+- [Facebook](https://www.facebook.com/zeter1)
+- [VK](https://vk.ru/zeter1)
+- [Instagram](https://www.instagram.com/zeter1992/)
+- [TenChat](https://tenchat.ru/zeter)
+- [X](https://x.com/zeter1)
+- [Threads](https://www.threads.com/@zeter1992)
+- [OK](https://ok.ru/zeter1)
 
 
 ## Explore ZeTer projects
 
-[Portfolio](https://dkoles.com/) · [All repositories](https://github.com/zeter1?tab=repositories)
+- [Portfolio](https://dkoles.com/)
+- [All repositories](https://github.com/zeter1?tab=repositories)
 
 If the app is useful, consider starring the project on [GitHub](https://github.com/zeter1/zeter-screen-recorder).
